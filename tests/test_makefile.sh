@@ -3677,6 +3677,110 @@ EOF
     cleanup_temp
 }
 
+# ============================================================
+# TEST: install-docker na Fedorze i openSUSE (wszystko na atrapach)
+# ============================================================
+#
+# Zadne polecenie zmieniajace system nie moze sie tu naprawde wykonac: `id`
+# udaje roota (skrypt nie wola sudo), a dnf/zypper/rpm/systemctl/docker/apt
+# to atrapy logujace argumenty.
+test_install_docker_rpm() {
+    yellow "=== Test: install-docker na Fedorze i openSUSE (atrapy) ==="
+
+    case "$(uname -s)" in
+        MINGW* | MSYS* | CYGWIN*)
+            skip "install-docker Fedora/openSUSE: pod Windows dziala galaz wingeta"
+            return ;;
+    esac
+
+    local w bin log out rc cmd
+    w=$(mktemp -d); bin="$w/bin"; log="$w/log"; out="$w/out"
+    mkdir -p "$bin"
+    for cmd in dnf zypper systemctl docker sudo apt rpm; do
+        cat > "$bin/$cmd" <<'EOF'
+#!/usr/bin/env bash
+cmd="${0##*/}"
+if [ "$cmd" = rpm ]; then    # rpm -q PAKIET: zainstalowane sa tylko MOCK_RPMS
+    case " ${MOCK_RPMS:-} " in *" $2 "*) exit 0 ;; esac
+    exit 1
+fi
+printf '%s\n' "$cmd${*:+ $*}" >> "$MOCK_LOG"
+[ "$cmd" = zypper ] && exit "${MOCK_ZYPPER_RC:-0}"
+[ "$cmd" = sudo ] && exit 1
+[ "$cmd $1 ${2:-}" = "docker info --format" ] && echo "${MOCK_SECOPTS:-[name=seccomp]}"
+exit 0
+EOF
+        chmod +x "$bin/$cmd"
+    done
+    printf '#!/bin/sh\necho 0\n' > "$bin/id"; chmod +x "$bin/id"
+
+    # _instaluj "<tresc os-release>" [ZMIENNA=wartosc...] -> $rc, $log, $out
+    _instaluj() {
+        printf '%b' "$1" > "$w/os-release"; shift
+        : > "$log"; rc=0
+        env PATH="$bin:/usr/bin:/bin" MOCK_LOG="$log" BPP_OS_RELEASE_FILE="$w/os-release" "$@" \
+            bash "$REPO_DIR/scripts/install-docker.sh" >"$out" 2>&1 </dev/null || rc=$?
+    }
+    _log_rowny() {
+        if [ "$rc" = 0 ] && [ "$(cat "$log")" = "$2" ]; then pass "$1"
+        else fail "$1 (rc=$rc, log: $(tr '\n' ';' < "$log"), out: $(tail -3 "$out" | tr '\n' ' '))"; fi
+    }
+
+    local fedora='ID=fedora\nVERSION_ID=45\n'
+    local dnf_inst='dnf install -y dnf5-plugins
+dnf config-manager addrepo --overwrite --from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo
+dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+docker info
+docker compose version'
+    _instaluj "$fedora"
+    _log_rowny "Fedora: repozytorium Dockera, pakiety, usluga" "$dnf_inst"
+    _instaluj "$fedora" MOCK_RPMS="moby-engine runc docker-ce"
+    _log_rowny "Fedora: usuwa tylko konfliktowe pakiety, nie docker-ce" "dnf remove -y moby-engine runc
+$dnf_inst"
+    _instaluj "${fedora}VARIANT_ID=silverblue\n"
+    if [ "$rc" != 0 ] && [ ! -s "$log" ]; then pass "Fedora Silverblue: blad, nic nie uruchomiono"
+    else fail "Fedora Silverblue: rc=$rc, log: $(cat "$log")"; fi
+
+    local zyp_inst='zypper --non-interactive refresh
+zypper --non-interactive install docker docker-compose docker-buildx
+systemctl enable --now docker
+docker info
+docker compose version
+docker info --format {{.SecurityOptions}}'
+    local id
+    for id in opensuse-leap opensuse-tumbleweed; do
+        _instaluj "ID=$id\nID_LIKE=\"suse opensuse\"\n"
+        _log_rowny "$id: pakiety dystrybucji, usluga" "$zyp_inst"
+        assert_file_not_contains "$id: bez SELinuksa nie ma ostrzezenia" "selinux-enabled" "$out"
+    done
+    _instaluj 'ID=opensuse-leap\n' MOCK_RPMS="docker-stable podman-docker"
+    _log_rowny "openSUSE: usuwa konfliktowe pakiety" "zypper --non-interactive remove docker-stable podman-docker
+$zyp_inst"
+    _instaluj 'ID=opensuse-tumbleweed\n' MOCK_SECOPTS="[name=seccomp name=selinux]"
+    _log_rowny "openSUSE z SELinuksem: instalacja sie udaje" "$zyp_inst"
+    assert_file_contains "openSUSE z SELinuksem: ostrzezenie" "selinux-enabled" "$out"
+    _instaluj 'ID=opensuse-tumbleweed\n' MOCK_ZYPPER_RC=102
+    _log_rowny "zypper 102 (zalecany restart) to nie blad" "$zyp_inst"
+    _instaluj 'ID=opensuse-tumbleweed\n' MOCK_ZYPPER_RC=104
+    if [ "$rc" = 104 ] && ! grep -q systemctl "$log"; then pass "zypper 104 (brak pakietu) przerywa instalacje"
+    else fail "zypper 104: rc=$rc, log: $(cat "$log")"; fi
+
+    # ID_LIKE nie wystarcza: pochodne dostaja czytelny blad i zero polecen.
+    local os
+    for os in 'ID=rocky\nID_LIKE="rhel centos fedora"\n' 'ID=rhel\nID_LIKE=fedora\n' \
+        'ID=arch\n' 'ID=opensuse-microos\nID_LIKE="suse opensuse"\n' 'ID=sles\nID_LIKE=suse\n'; do
+        _instaluj "$os"
+        if [ "$rc" = 1 ] && [ ! -s "$log" ] && grep -q "Nieobslugiwana dystrybucja: .*Fedora i openSUSE" "$out"; then
+            pass "nieobslugiwana dystrybucja: ${os%%\\n*}"
+        else
+            fail "nieobslugiwana dystrybucja ${os%%\\n*}: rc=$rc, log: $(cat "$log"), out: $(cat "$out")"
+        fi
+    done
+
+    rm -rf "$w"
+}
+
 
 # ============================================================
 # Run
@@ -4073,6 +4177,7 @@ test_ensure_config_files_field_encryption_key_selfheal
 test_ensure_config_files_netdata_floor
 test_init_configs_path_validation
 test_install_docker_windows
+test_install_docker_rpm
 test_rclone_single_source_of_truth
 test_backup_runner_is_orchestrator
 test_rclone_config_mount_writable

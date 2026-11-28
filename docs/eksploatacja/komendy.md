@@ -312,12 +312,17 @@ make install-docker            # Instalacja Dockera na hoście
 
 - **Linux (Debian/Ubuntu)** — `docker-ce` z oficjalnego repozytorium apt Dockera;
   skrypt sam podbija uprawnienia przez `sudo`.
+- **Linux (Fedora)** — `docker-ce` z oficjalnego repozytorium dnf Dockera i włączenie
+  usługi `docker`.
+- **Linux (openSUSE Leap i Tumbleweed)** — pakiety dystrybucji (`docker`,
+  `docker-compose`, `docker-buildx`) i włączenie usługi `docker`; ostrzega, gdy
+  [SELinux](../instalacja/linux.md#opensuse-selinux) może blokować BPP.
 - **Windows (Git Bash)** — Docker Desktop przez
   `winget install -e --id Docker.DockerDesktop --source winget`. Gdy wingeta brak,
   komenda odsyła do [Instalatora aplikacji](https://apps.microsoft.com/detail/9nblggh4nns1?hl=pl-PL&gl=PL)
   ze Sklepu Microsoft. Po instalacji uruchom Docker Desktop z menu Start.
 
-Inne dystrybucje Linuksa (Fedora, Arch, openSUSE) i macOS — patrz
+Inne dystrybucje Linuksa (np. Arch) i macOS — patrz
 [Instalacja](../instalacja/index.md).
 
 ## Aktualizacje i wersje obrazów

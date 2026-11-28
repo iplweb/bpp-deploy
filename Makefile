@@ -271,7 +271,7 @@ help:
 	@echo "  Host management:"
 	@echo "    base-host-update-upgrade - Update system packages"
 	@echo "    base-host-reboot    - Reboot host"
-	@echo "    install-docker       - Install Docker on this host"
+	@echo "    install-docker       - Install Docker on this host (Debian, Ubuntu, Fedora, openSUSE, Windows)"
 	@echo ""
 	@echo "  Docker maintenance:"
 	@echo "    docker-clean         - Clean unused Docker resources"
