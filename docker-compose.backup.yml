@@ -42,6 +42,10 @@ services:
     # innym tagiem docker:cli). Nieustawiony -> docker:28-cli.
     image: ${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli}
     restart: always
+    # init: tini jako PID 1 zbiera zombie i przekazuje sygnaly.
+    # `sleep infinity` jako PID 1 nie zbiera dzieci: kazdy `docker exec` cyklu
+    # backupu (tee, ssl_client) zostawal zombie, ~3 dziennie, do restartu kontenera.
+    init: true
     logging: *default-logging
     # KRYTYCZNE, nie kosmetyka: bez tego cykl czyta same defaulty ze skryptu.
     # Operator z udokumentowanym wylacznikiem `DJANGO_BPP_RCLONE_KEEP_MONTHS=`
