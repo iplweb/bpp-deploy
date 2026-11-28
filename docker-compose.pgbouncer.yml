@@ -19,6 +19,10 @@ services:
   pgbouncer:
     image: edoburu/pgbouncer:${PGBOUNCER_VERSION:-v1.25.2-p0}
     restart: always
+    # init: tini jako PID 1 zbiera zombie i przekazuje sygnaly.
+    # pgbouncer jako PID 1 nie zbiera osieroconych procesow healthchecka
+    # (psql, grep) - zostawaly zombie do restartu kontenera.
+    init: true
     logging: *default-logging
     # Serwisowy env_file jest KONIECZNY: ten z `include:` sluzy tylko
     # interpolacji i nie trafia do kontenera (ta sama lekcja co dbserver).
