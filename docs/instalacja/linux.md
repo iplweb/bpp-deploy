@@ -31,6 +31,11 @@ Wybierz swoją dystrybucję:
     [oficjalna instrukcja dla Fedory](https://docs.docker.com/engine/install/fedora/)
     (zawiera Docker Compose).
 
+    !!! tip
+        Możesz też zainstalować Docker poleceniem `make install-docker` po sklonowaniu
+        repo (używa `dnf` i oficjalnego repozytorium Dockera, włącza usługę `docker`).
+        Niemodyfikowalne warianty Fedory (Silverblue, CoreOS itp.) nie są obsługiwane.
+
 === "Arch Linux"
 
     ```bash
@@ -53,9 +58,35 @@ Wybierz swoją dystrybucję:
     sudo zypper install -y git make openssl
     ```
 
-    Zainstaluj Docker Engine —
-    [oficjalna instrukcja dla SLES/openSUSE](https://docs.docker.com/engine/install/sles/)
-    (zawiera Docker Compose).
+    Zainstaluj Docker Engine i Docker Compose z pakietów openSUSE — Leap i Tumbleweed
+    (Docker nie publikuje własnych pakietów dla openSUSE):
+
+    ```bash
+    sudo zypper install -y docker docker-compose docker-buildx
+    sudo systemctl enable --now docker
+    ```
+
+    !!! tip
+        To samo robi `make install-docker` po sklonowaniu repo.
+
+    Przy aktywnym SELinuksie przeczytaj też [uwagę niżej](#opensuse-selinux).
+
+### openSUSE a SELinux { #opensuse-selinux }
+
+Pakiet Dockera z openSUSE włącza izolację SELinux w kontenerach
+(`"selinux-enabled": true` w `/etc/docker/daemon.json`). Gdy SELinux działa na
+hoście (domyślnie w nowych instalacjach Leap 16 i Tumbleweed), może blokować
+kontenerom dostęp do katalogów i socketu Dockera montowanych z hosta, z których
+korzysta BPP (`Permission denied` w logach kontenerów). Izolację w kontenerach
+wyłączysz tak (SELinux na hoście pozostaje włączony; tak działa Docker domyślnie
+na innych dystrybucjach):
+
+```bash
+sudo sed -i 's/"selinux-enabled": true/"selinux-enabled": false/' /etc/docker/daemon.json
+sudo systemctl restart docker
+```
+
+`make install-docker` nie zmienia tego ustawienia, tylko o nim ostrzega.
 
 ## 2. Uprawnienia do Dockera (grupa `docker`)
 

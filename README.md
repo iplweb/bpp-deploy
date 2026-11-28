@@ -69,6 +69,8 @@ sudo dnf install -y git make openssl
 
 Zainstaluj Docker Engine — [oficjalna instrukcja dla Fedory](https://docs.docker.com/engine/install/fedora/) (zawiera Docker Compose).
 
+> **Podpowiedź:** Możesz też zainstalować Docker poleceniem `make install-docker` po sklonowaniu repo (używa `dnf` i oficjalnego repozytorium Dockera, włącza usługę `docker`).
+
 </details>
 
 <details>
@@ -92,7 +94,16 @@ Wyloguj się i zaloguj ponownie, aby uprawnienia do Dockera zaczęły działać.
 sudo zypper install -y git make openssl
 ```
 
-Zainstaluj Docker Engine — [oficjalna instrukcja dla SLES/openSUSE](https://docs.docker.com/engine/install/sles/) (zawiera Docker Compose).
+Zainstaluj Docker Engine i Docker Compose z pakietów openSUSE — Leap i Tumbleweed (Docker nie publikuje własnych):
+
+```bash
+sudo zypper install -y docker docker-compose docker-buildx
+sudo systemctl enable --now docker
+```
+
+> **Podpowiedź:** To samo robi `make install-docker` po sklonowaniu repo.
+
+> **SELinux:** przy aktywnym SELinuksie (domyślny w nowych instalacjach Leap 16 i Tumbleweed) pakiet Dockera z openSUSE może blokować kontenerom dostęp do katalogów z hosta — [co zrobić](https://iplweb.github.io/bpp-deploy/instalacja/linux/#opensuse-selinux).
 
 </details>
 

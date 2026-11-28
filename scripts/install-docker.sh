@@ -4,6 +4,9 @@
 # Wywolywane przez: make install-docker
 #
 #   Linux (Debian/Ubuntu) - docker-ce z oficjalnego repozytorium apt.
+#   Linux (Fedora) - docker-ce z oficjalnego repozytorium dnf.
+#   Linux (openSUSE Leap/Tumbleweed) - pakiety dystrybucji (Docker nie
+#     publikuje paczek dla openSUSE).
 #   Windows (Git Bash/MSYS2/Cygwin) - Docker Desktop przez winget.
 #
 # Plik celowo bez polskich znakow diakrytycznych: pod Windows konsola Git
@@ -76,14 +79,115 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-if [ ! -r /etc/os-release ]; then
-    echo "Brak /etc/os-release - nieobslugiwana dystrybucja." >&2
+# Nadpisywalne wylacznie na potrzeby testow (tests/test_makefile.sh).
+OS_RELEASE_FILE="${BPP_OS_RELEASE_FILE:-/etc/os-release}"
+
+if [ ! -r "$OS_RELEASE_FILE" ]; then
+    echo "Brak $OS_RELEASE_FILE - nieobslugiwana dystrybucja." >&2
     exit 1
 fi
 
-# shellcheck disable=SC1091
-. /etc/os-release
+# shellcheck disable=SC1090,SC1091
+. "$OS_RELEASE_FILE"
 
+# Wypisuje te z podanych pakietow RPM, ktore sa zainstalowane.
+installed_rpms() {
+    local pkg
+    for pkg in "$@"; do
+        if rpm -q "$pkg" >/dev/null 2>&1; then
+            printf '%s\n' "$pkg"
+        fi
+    done
+}
+
+# Pakiety rpm (inaczej niz deb) nie wlaczaja uslugi same. Na koniec sprawdzamy,
+# ze demon odpowiada i ze jest plugin `docker compose`.
+start_docker() {
+    systemctl enable --now docker
+    docker info >/dev/null
+    docker compose version
+}
+
+install_fedora() {
+    local old_pkgs
+
+    echo "Instaluje Docker dla Fedora ${VERSION_ID:-}..."
+
+    # Lista z dokumentacji Dockera + dzisiejsze pakiety Fedory (moby-engine
+    # i spolka), z ktorymi docker-ce i containerd.io maja konflikt.
+    old_pkgs=$(installed_rpms \
+        docker docker-client docker-client-latest docker-common docker-latest \
+        docker-latest-logrotate docker-logrotate docker-selinux \
+        docker-engine-selinux docker-engine \
+        moby-engine docker-cli docker-compose docker-buildx podman-docker \
+        containerd runc)
+    if [ -n "$old_pkgs" ]; then
+        # shellcheck disable=SC2086
+        dnf remove -y $old_pkgs
+    fi
+
+    # `config-manager` to plugin dnf5, w minimalnych instalacjach go nie ma.
+    dnf install -y dnf5-plugins
+    # --overwrite: bez tego ponowne uruchomienie konczy sie bledem, ze plik istnieje.
+    dnf config-manager addrepo --overwrite \
+        --from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo
+    dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+# Kody 102 i 103 znacza u zyppera "udalo sie, ale zalecany restart systemu /
+# samego zyppera" - pod `set -e` przerwalyby udana instalacje.
+run_zypper() {
+    local rc=0
+    zypper --non-interactive "$@" || rc=$?
+    case "$rc" in
+        0|102|103) return 0 ;;
+        *) return "$rc" ;;
+    esac
+}
+
+install_opensuse() {
+    local old_pkgs
+
+    echo "Instaluje Docker dla ${PRETTY_NAME:-$ID}..."
+
+    # Oba pakiety "udaja" dockera (Provides: docker) i maja z nim konflikt.
+    old_pkgs=$(installed_rpms docker-stable docker-stable-buildx podman-docker)
+    if [ -n "$old_pkgs" ]; then
+        # shellcheck disable=SC2086
+        run_zypper remove $old_pkgs
+    fi
+
+    run_zypper refresh
+    # docker-compose i docker-buildx to tutaj pluginy CLI dockera
+    # (/usr/lib/docker/cli-plugins), czyli `docker compose` i `docker buildx`.
+    run_zypper install docker docker-compose docker-buildx
+}
+
+# openSUSE dostarcza /etc/docker/daemon.json z "selinux-enabled": true. Przy
+# aktywnym SELinuksie kontenery nie maja wtedy dostepu do katalogow i socketu
+# Dockera montowanych z hosta, a na nich stoi BPP. Ustawienia bezpieczenstwa
+# hosta nie zmieniamy po cichu - decyzja nalezy do administratora.
+warn_if_selinux() {
+    case "$(docker info --format '{{.SecurityOptions}}')" in
+        *name=selinux*) ;;
+        *) return 0 ;;
+    esac
+    cat >&2 <<'EOF'
+
+UWAGA: Docker dziala z wlaczona izolacja SELinux. BPP montuje do kontenerow
+katalogi z hosta i socket Dockera - SELinux moze zablokowac do nich dostep
+("Permission denied" w logach kontenerow). Wylaczenie tej izolacji
+w kontenerach (tak dziala Docker domyslnie na innych dystrybucjach;
+SELinux na hoscie pozostaje wlaczony):
+
+    sudo sed -i 's/"selinux-enabled": true/"selinux-enabled": false/' /etc/docker/daemon.json
+    sudo systemctl restart docker
+
+EOF
+}
+
+# Tylko dokladne ID, bez ID_LIKE: RHEL i Rocky maja ID_LIKE=fedora, a MicroOS
+# ID_LIKE=opensuse - te polecenia tam nie zadzialaja.
 case "${ID:-}" in
     debian)
         DOCKER_REPO_URL="https://download.docker.com/linux/debian"
@@ -91,8 +195,28 @@ case "${ID:-}" in
     ubuntu)
         DOCKER_REPO_URL="https://download.docker.com/linux/ubuntu"
         ;;
+    fedora)
+        # Silverblue, Kinoite, CoreOS: tez ID=fedora, ale bez `dnf install`.
+        case "${VARIANT_ID:-}" in
+            silverblue|kinoite|sericea|onyx|cosmic-atomic|coreos|iot)
+                echo "Nieobslugiwany wariant Fedory: ${VARIANT_ID} (system niemodyfikowalny, bez dnf install)." >&2
+                exit 1
+                ;;
+        esac
+        install_fedora
+        start_docker
+        echo "Docker zainstalowany pomyslnie."
+        exit 0
+        ;;
+    opensuse-leap|opensuse-tumbleweed)
+        install_opensuse
+        start_docker
+        warn_if_selinux
+        echo "Docker zainstalowany pomyslnie."
+        exit 0
+        ;;
     *)
-        echo "Nieobslugiwana dystrybucja: ${ID:-nieznana}. Skrypt wspiera Debian i Ubuntu." >&2
+        echo "Nieobslugiwana dystrybucja: ${ID:-nieznana}. Skrypt wspiera Debian, Ubuntu, Fedora i openSUSE (Leap, Tumbleweed)." >&2
         exit 1
         ;;
 esac
