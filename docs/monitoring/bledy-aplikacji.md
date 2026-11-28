@@ -36,8 +36,27 @@ każdy błąd trafia wtedy do obu systemów. Służy to do okresu przejściowego
 4. `make test-sentry` wysyła testowe zdarzenie. W GlitchTipie powinno się pojawić
    zgłoszenie „make test-sentry: test notyfikacji z …”. To samo robi pozycja **sentry** w `make doctor`.
 
-`SENTRY_DSN` jest w [rejestrze zmiennych operatora](../konfiguracja/zmienne.md)
-(grupa *Powiadomienia*). `make up` o nią nie pyta, ustawiasz ją przez
+### Błędy z przeglądarki
+
+Błędy JavaScriptu zgłasza przeglądarka użytkownika, na osobny DSN:
+
+```bash
+SENTRY_CLIENT_DSN=https://<klucz>@glitchtip.example.pl/2
+```
+
+- Załóż na to **osobny projekt** (np. `bpp-frontend`): ten DSN jest widoczny w źródle
+  strony, więc każdy może na niego wysyłać. Osobny projekt można wyciszyć albo zmienić
+  mu klucz bez wpływu na błędy serwera.
+- Pusta zmienna = w przeglądarce nic się nie ładuje. `SENTRY_DSN` **nie** jest używany
+  zastępczo.
+- Przeglądarka użytkownika musi mieć dostęp do serwera GlitchTip.
+- CSP: BPP sam dopisuje host z DSN do `connect-src` domyślnej polityki. Jeśli masz
+  własną `DJANGO_BPP_CSP_POLICY`, dopisz go tam ręcznie.
+- Wymaga obrazu BPP z obsługą tej zmiennej
+  ([iplweb/bpp#1200](https://github.com/iplweb/bpp/issues/1200)), starsze ją ignorują.
+
+`SENTRY_DSN` i `SENTRY_CLIENT_DSN` są w [rejestrze zmiennych operatora](../konfiguracja/zmienne.md)
+(grupa *Powiadomienia*). `make up` o nie nie pyta, ustawiasz je przez
 `make configure` albo ręcznie w `.env`.
 
 ## Notyfikacje nocnego backupu

@@ -146,6 +146,7 @@ shadow_start_app() {
         -e DJANGO_BPP_MEDIA_ROOT=/mediaroot \
         -e ROLLBAR_ACCESS_TOKEN= \
         -e SENTRY_DSN= \
+        -e SENTRY_CLIENT_DSN= \
         -e DJANGO_BPP_SLACK_WEBHOOK= \
         -v "$SHADOW_STATIC_VOL":/staticroot \
         -v "$SHADOW_MEDIA_VOL":/mediaroot \
