@@ -13,6 +13,9 @@
 #
 # Sprawdzamy DECYZJE (czy wolano `make run`), a nie prawdziwe wdrozenie.
 #
+# Wyjatek: testy 35-37 stawiaja prawdziwa petle w prawdziwym screenie (osobny
+# SCREENDIR). Bez screena sa pomijane; BPP_REQUIRE_SCREEN=1 robi z tego FAIL.
+#
 # Uruchomienie: `make test-autoupdate` lub `bash scripts/test-autoupdate.sh`
 
 set -euo pipefail
@@ -67,13 +70,26 @@ chmod +x "$MOCK_BIN/git"
 # image inspect           -> ID zalezne od pliku stanu (przed/po pull)
 cat > "$MOCK_BIN/docker" <<'EOF'
 #!/bin/sh
+# MOCK_CONTAINER_ID   -> dziala kontener na tym ID obrazu (sekcja 2b); puste = brak
+# MOCK_CONTAINER_IMAGE / MOCK_CONTAINER_SERVICE -> jego obraz i usluga
 if [ "$1" = "compose" ] && [ "$2" = "config" ]; then
+	case "$3" in --services) echo "appserver"; exit 0 ;; esac
 	echo "iplweb/bpp_appserver:latest"; exit 0
 fi
 if [ "$1" = "compose" ] && [ "$2" = "pull" ]; then
+	# MOCK_PULL_FAIL=1 -> rejestr nie odpowiada, stan obrazow bez zmian.
+	[ "${MOCK_PULL_FAIL:-0}" = "1" ] && exit 1
 	if [ "${MOCK_IMAGE_CHANGE:-0}" = "1" ] || [ "${MOCK_IMAGE_UNTAGGED:-0}" = "1" ]; then
 		echo after > "$STATE_FILE"
 	fi
+	exit 0
+fi
+if [ "$1" = "compose" ] && [ "$2" = "ps" ]; then
+	[ -n "${MOCK_CONTAINER_ID:-}" ] && echo "c0ffee"
+	exit 0
+fi
+if [ "$1" = "inspect" ]; then
+	echo "${MOCK_CONTAINER_IMAGE:-iplweb/bpp_appserver:latest} $MOCK_CONTAINER_ID ${MOCK_CONTAINER_SERVICE:-appserver}"
 	exit 0
 fi
 if [ "$1" = "image" ] && [ "$2" = "inspect" ]; then
@@ -146,7 +162,7 @@ HOLDER_PIDS=""
 # shellcheck disable=SC2317  # wywolywane przez trap
 cleanup() {
 	for p in $HOLDER_PIDS; do
-		kill "$p" 2>/dev/null || true  # atrapa mogla juz zniknac — to nie blad
+		kill -- "$p" 2>/dev/null || true  # atrapa mogla juz zniknac — to nie blad
 	done
 	rm -rf "$TEST_ROOT"
 }
@@ -173,6 +189,8 @@ run_cycle() {
 		MARKER="$MARKER" STATE_FILE="$STATE_FILE" \
 		AUTOUPDATE_LOCK_DIR="$LAST_LOCK_DIR" \
 		AUTOUPDATE_CRON_LOG="$TEST_ROOT/cron.log" \
+		AUTOUPDATE_ZALEGLE_FILE="${ZALEGLE:-$TEST_ROOT/zalegle.$$.$RANDOM}" \
+		MOCK_CONTAINER_ID="${MOCK_CONTAINER_ID:-}" \
 		STY="${MOCK_STY:-}" \
 		MOCK_CRON_WATCHDOG="${MOCK_CRON_WATCHDOG:-0}" \
 		MOCK_LOOP_CHANGED="${MOCK_LOOP_CHANGED:-0}" \
@@ -326,6 +344,7 @@ set +e
 env -u MAKE -u MAKEFLAGS PATH="$MOCK_BIN:$PATH" MARKER="$MARKER" \
 	STATE_FILE="$TEST_ROOT/state.lock" \
 	AUTOUPDATE_LOCK_DIR="$LOCKED" MOCK_IMAGE_CHANGE=1 \
+	AUTOUPDATE_ZALEGLE_FILE="$TEST_ROOT/zalegle.lock" \
 	bash "$SCRIPT" >/dev/null 2>&1
 LOCK_EXIT=$?
 set -e
@@ -352,6 +371,7 @@ run_with_lock() {
 	env -u MAKE -u MAKEFLAGS PATH="$MOCK_BIN:$PATH" MARKER="$MARKER" \
 		STATE_FILE="$TEST_ROOT/state.$$.$RANDOM" \
 		AUTOUPDATE_LOCK_DIR="$1" AUTOUPDATE_BOOT_ID="rozruch-A" \
+		AUTOUPDATE_ZALEGLE_FILE="$TEST_ROOT/zalegle.$$.$RANDOM" \
 		MOCK_IMAGE_CHANGE=1 \
 		bash "$SCRIPT" >"$OUT" 2>&1
 	RUN_EXIT=$?
@@ -454,6 +474,184 @@ if marker_has "make-run"; then fail "przejmowanie w toku -> nie powinien deployo
 L="$TEST_ROOT/l26.d"; make_lock "$L" "$DEAD_PID" rozruch-A "$NOW"; mkdir -p "$L.takeover"; touch -t 202001010000 "$L.takeover"
 run_with_lock "$L"
 if marker_has "make-run"; then pass "osierocona blokada przejmowania -> przejecie i deploy"; else fail "osierocona blokada przejmowania -> brak przejecia"; fi
+
+# 27-34. Obraz pobrany przez kogos innego, a niewdrozony.
+#
+# REGRESJA Z PRODUKCJI (2026-11). Obrazy pobrala petla-duch (patrz 35), a wlasciwa
+# petla porownywala ID tylko przed i po WLASNYM pull — "brak zmian", wdrozenie
+# przepadlo na tydzien. To samo robi reczne `make pull`.
+#
+# Mock: tag wskazuje na sha256:old (bez zmian w tym cyklu), kontener na inne ID.
+APP="iplweb/bpp_appserver:latest"
+Z="$TEST_ROOT/zalegle"
+dawno="od=$(( $(date +%s) - 61 * 60 ))"
+
+# 27. Pierwsze zauwazenie -> tylko zapis. Miedzy `pull` a `up` recznego
+# wdrozenia roznica jest normalna; drugie rownolegle `make run` byloby grozne.
+rm -f "$Z"; ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "zaleglosc zauwazona pierwszy raz -> jeszcze bez make run"
+if grep -q "^$APP sha256:old od=[0-9]" "$Z" 2>/dev/null; then pass "zaleglosc -> zapisana z czasem"; else fail "zaleglosc -> brak zapisu z czasem"; fi
+
+# 28. Kolejny cykl przed uplywem zwloki -> nadal nic, czas zauwazenia bez zmian.
+mlody="od=$(( $(date +%s) - 59 * 60 ))"
+echo "$APP sha256:old $mlody" > "$Z"; ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "zaleglosc mlodsza niz zwloka -> bez make run"
+if grep -qx "$APP sha256:old $mlody" "$Z"; then pass "zaleglosc -> czas zauwazenia sie nie przesuwa"; else fail "zaleglosc -> czas zauwazenia przesuniety"; fi
+
+# 29. Po zwloce -> deploy, a proba odnotowana.
+echo "$APP sha256:old $dawno" > "$Z"; ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_deployed "zaleglosc po zwloce -> make run"
+if grep -qx "$APP sha256:old wdrazano" "$Z"; then pass "zaleglosc -> proba odnotowana"; else fail "zaleglosc -> proba nieodnotowana"; fi
+
+# 30. Kontener mimo deployu zostal na starym ID -> NIE ponawiamy. Bez tego
+# wracalaby petla z testu 9: pelny redeploy produkcji co cykl.
+ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "zaleglosc po nieskutecznym wdrozeniu -> bez ponawiania"
+ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "zaleglosc po nieskutecznym wdrozeniu -> takze w nastepnym cyklu"
+if grep -qx "$APP sha256:old wdrazano" "$Z"; then pass "zaleglosc -> znacznik proby nie ginie"; else fail "zaleglosc -> znacznik proby zginal"; fi
+
+# 31. Kontener na wlasciwym obrazie -> zapis zaleglosci znika (wdrozyl kto inny).
+echo "$APP sha256:old $dawno" > "$Z"; ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:old" run_cycle
+assert_not_deployed "kontener aktualny -> brak make run"
+if [ -s "$Z" ]; then fail "kontener aktualny -> zaleglosc nie wyczyszczona"; else pass "kontener aktualny -> zaleglosc wyczyszczona"; fi
+
+# 32. Odtagowany obraz (none) nie jest zalegloscia: ani gdy pull przywrocil tag
+# (to samo ID co kontener), ani gdy pull sie nie udal i tagu nadal nie ma.
+echo "$APP sha256:new $dawno" > "$Z"; ZALEGLE="$Z" MOCK_IMAGE_UNTAGGED=1 MOCK_CONTAINER_ID="sha256:new" run_cycle
+assert_not_deployed "odtagowany obraz dzialajacego kontenera -> brak make run"
+
+rm -f "$Z"; ZALEGLE="$Z" MOCK_PULL_FAIL=1 MOCK_IMAGE_UNTAGGED=1 MOCK_CONTAINER_ID="sha256:new" run_cycle
+if [ -s "$Z" ]; then fail "brak tagu po nieudanym pull -> zapisany jako zaleglosc"; else pass "brak tagu po nieudanym pull -> to nie zaleglosc"; fi
+
+# 33. Usluga spoza aktywnych profili — `make up` jej nie odtworzy.
+echo "$APP sha256:old $dawno" > "$Z"
+ZALEGLE="$Z" MOCK_CONTAINER_SERVICE=workerserver-status MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "usluga spoza aktywnych profili -> brak make run"
+
+# 34. Wylacznik, zly zapis, padajacy backup.
+echo "$APP sha256:old $dawno" > "$Z"
+AUTOUPDATE_ZALEGLE_MINUTES=0 ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "AUTOUPDATE_ZALEGLE_MINUTES=0 -> wylaczone"
+mkdir "$Z.tmp"  # zapis stanu idzie przez ten plik, wiec katalog go psuje
+ZALEGLE="$Z" MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "nie mozna zapisac stanu -> brak make run"
+assert_exit 0 "nie mozna zapisac stanu -> exit 0"
+rmdir "$Z.tmp"
+ZALEGLE="$Z" AUTOUPDATE_DB_BACKUP=1 MOCK_BACKUP_FAIL=1 MOCK_CONTAINER_ID="sha256:stary" run_cycle
+assert_not_deployed "zaleglosc, backup pada -> brak make run"
+if grep -qx "$APP sha256:old $dawno" "$Z"; then pass "zaleglosc, backup pada -> proba nie jest zuzyta"; else fail "zaleglosc, backup pada -> proba zuzyta"; fi
+
+# 35-37. Petla przezywa zamkniecie sesji screen — na PRAWDZIWYM screenie
+# i prawdziwym ciele petli z mk/deployment.mk (reszta to atrapy).
+#
+# REGRESJA Z PRODUKCJI (2026-11). `screen -X quit` zamyka terminal, jadro wysyla
+# SIGHUP tylko liderowi sesji (make), a make czeka na dziecko, czyli na
+# nieskonczona petle. Mock screena z testow 11-16 nie mial szans tego zauwazyc.
+if ! command -v screen >/dev/null 2>&1 || [ ! -d /proc/self/fd ]; then
+	if [ "${BPP_REQUIRE_SCREEN:-0}" = "1" ]; then
+		fail "brak screena lub /proc, a BPP_REQUIRE_SCREEN=1"
+	else
+		echo "  SKIP: prawdziwa petla w screenie (brak screena lub /proc)"
+	fi
+else
+	LOOP_REPO="$TEST_ROOT/petla-repo"
+	mkdir -p "$LOOP_REPO/scripts" "$TEST_ROOT/screen-bin" "$TEST_ROOT/sock"
+	# Gniazdo screena ma limit dlugosci sciezki; TEST_ROOT jest krotki.
+	chmod 700 "$TEST_ROOT/sock"
+	cp "$REPO_DIR/mk/deployment.mk" "$LOOP_REPO/Makefile"
+	cp "$SCRIPT" "$LOOP_REPO/scripts/autoupdate.sh"
+	for m in docker crontab; do cp "$MOCK_BIN/$m" "$TEST_ROOT/screen-bin/$m"; done
+	# Pierwszy krok cyklu czeka na bramke — inaczej szybki cykl potrafi skonczyc
+	# petle, zanim test zdazy ustalic jej PID.
+	{
+		printf '#!/bin/sh\nwhile [ ! -e "%s" ]; do sleep 0.1; done\n' "$TEST_ROOT/bramka"
+		sed 1d "$MOCK_BIN/git"
+	} > "$TEST_ROOT/screen-bin/git"
+	chmod +x "$TEST_ROOT/screen-bin/git"
+	# `make` prawdziwy dla petli, atrapa dla skryptu (przez zmienna MAKE).
+	cp "$MOCK_BIN/make" "$TEST_ROOT/screen-bin/make-atrapa"
+
+	petla_srodowisko() {
+		env -u STY -u MAKEFLAGS -u MAKELEVEL \
+			SCREENDIR="$TEST_ROOT/sock" PATH="$TEST_ROOT/screen-bin:$PATH" \
+			MAKE="$TEST_ROOT/screen-bin/make-atrapa" \
+			MARKER="$MARKER" STATE_FILE="$TEST_ROOT/state.$$.$RANDOM" \
+			AUTOUPDATE_CRON_LOG="$TEST_ROOT/petla-cron.log" \
+			AUTOUPDATE_LOCK_DIR="$TEST_ROOT/petla.lock" \
+			AUTOUPDATE_ZALEGLE_FILE="$TEST_ROOT/petla.zalegle" \
+			AUTOUPDATE_INTERVAL=2 AUTOUPDATE_SCREEN_NAME=bpp-test \
+			MOCK_CRON_WATCHDOG=1 "$@"
+	}
+
+	# Start petli; PID make'a (lidera sesji terminala) w PETLA_PID.
+	petla_start() {
+		export MARKER="$TEST_ROOT/marker.$$.$RANDOM"
+		: > "$MARKER"
+		: > "$TEST_ROOT/petla-cron.log"
+		rm -f "$TEST_ROOT/bramka"
+		petla_srodowisko "$@" make -C "$LOOP_REPO" screen-with-autoupdate </dev/null >"$TEST_ROOT/petla.out" 2>&1 || cat "$TEST_ROOT/petla.out"
+		PETLA_PID=""
+		for _ in 1 2 3 4 5 6 7 8 9 10; do
+			# `screen -list` bez sesji konczy sie kodem 1 — to stan do odczekania.
+			SCREEN_PID="$({ petla_srodowisko screen -list 2>/dev/null || true; } | sed -n 's/^[[:space:]]*\([0-9]*\)\.bpp-test.*/\1/p')"
+			if [ -n "$SCREEN_PID" ]; then
+				PETLA_PID="$(ps -e -o pid= -o ppid= | awk -v p="$SCREEN_PID" '$2 == p { print $1; exit }')"
+				[ -n "$PETLA_PID" ] && break
+			fi
+			sleep 0.2
+		done
+		touch "$TEST_ROOT/bramka"
+		HOLDER_PIDS="$HOLDER_PIDS ${PETLA_PID:+-$PETLA_PID}"
+		if [ -z "$PETLA_PID" ]; then
+			echo "  Petla nie wystartowala:"; cat "$TEST_ROOT/petla.out"
+			petla_srodowisko screen -list || true  # kod 1 = brak sesji; tu tylko diagnostyka
+		fi
+	}
+
+	# Petla = zywe procesy sesji terminala, ktorej liderem byl make.
+	petla_zyje() { ps -e -o sid= -o stat= | awk -v s="$PETLA_PID" '$1 == s && $2 !~ /^Z/ { z = 1 } END { exit !z }'; }
+	czekaj_na_koniec_petli() {
+		for _ in $(seq 1 40); do
+			petla_zyje || return 0
+			sleep 0.2
+		done
+		return 1
+	}
+
+	# Scenariusz produkcyjny: git pull zmienil kod petli -> cykl konczy sesje.
+	# 35. Sesja I petla maja zniknac.
+	petla_start MOCK_GIT_REMOTE=BBB MOCK_LOOP_CHANGED=1
+	if [ -z "$PETLA_PID" ] && ! marker_has make-run; then fail "petla w screenie nie wystartowala"; fi
+	if [ -n "$PETLA_PID" ] && czekaj_na_koniec_petli; then pass "samorestart -> petla konczy sie razem z sesja"; else fail "samorestart -> petla-duch PID $PETLA_PID zyje po zamknieciu sesji"; fi
+	if grep -q 'osierocona' "$TEST_ROOT/petla-cron.log"; then fail "samorestart -> petla skonczyla sie dopiero jako duch, w nastepnym cyklu"; else pass "samorestart -> petla konczy sie od razu, nie jako duch"; fi
+	if marker_has make-run; then pass "samorestart -> deploy byl przed koncem petli"; else fail "samorestart -> brak deployu"; fi
+	if grep -q 'koncze sesje screen "bpp-test"' "$TEST_ROOT/petla-cron.log"; then pass "samorestart -> wpis w logu straznika"; else fail "samorestart -> brak wpisu w logu straznika"; fi
+	if [ -e "$TEST_ROOT/petla.lock" ]; then fail "samorestart zostawil lock"; else pass "samorestart nie zostawia locka"; fi
+	if petla_srodowisko screen -list 2>/dev/null | grep -q '\.bpp-test'; then fail "samorestart -> sesja screen nadal jest"; else pass "samorestart -> sesja screen zniknela"; fi
+
+	# 36. Sesja zamknieta z zewnatrz (operator, smierc screena): duch konczy sie
+	# w najblizszym cyklu i NIE wykonuje juz zadnej pracy.
+	petla_start
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		[ -n "$PETLA_PID" ] && [ ! -d "$TEST_ROOT/petla.lock" ] && break
+		sleep 0.2
+	done
+	sleep 0.5
+	petla_srodowisko screen -S bpp-test -X quit >/dev/null 2>&1 || true
+	if [ -n "$PETLA_PID" ] && czekaj_na_koniec_petli; then pass "zamknieta sesja -> petla-duch konczy sie sama"; else fail "zamknieta sesja -> petla-duch PID $PETLA_PID zyje dalej"; fi
+	if grep -q 'koncze osierocona petle' "$TEST_ROOT/petla-cron.log"; then pass "zamknieta sesja -> powod w logu straznika"; else fail "zamknieta sesja -> brak powodu w logu straznika"; fi
+	if [ -e "$TEST_ROOT/petla.lock" ]; then fail "duch zostawil lock"; else pass "duch nie zostawia locka"; fi
+
+	# 37. Zywa sesja -> petla NIE moze uznac sie za ducha. Falszywe wykrycie to
+	# cicha smierc auto-update, gorsza niz sam duch.
+	petla_start
+	sleep 5
+	if [ -n "$PETLA_PID" ] && petla_zyje; then pass "zywa sesja -> petla dziala dalej (kilka cykli)"; else fail "zywa sesja -> petla zakonczyla sie sama"; fi
+	if [ -s "$TEST_ROOT/petla-cron.log" ]; then fail "zywa sesja -> wpis o duchu w logu straznika"; else pass "zywa sesja -> bez wpisu o duchu"; fi
+	petla_srodowisko screen -S bpp-test -X quit >/dev/null 2>&1 || true
+	czekaj_na_koniec_petli || true  # sprzatanie; ducha i tak ubije cleanup
+fi
 
 echo ""
 echo "Wynik: $PASS PASS, $FAIL FAIL"

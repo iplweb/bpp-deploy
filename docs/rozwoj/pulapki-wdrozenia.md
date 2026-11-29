@@ -96,11 +96,71 @@ Dyrektywa jest domyślnie wyłączona i
 
 ## Pętla auto-update
 
-### Zwolnij lock **przed** `exec screen -X quit`
+### Zamknięcie sesji screen nie kończy pętli {#petla-duch}
 
-Samorestart pętli kończy własną sesję screen. Ten zabój **nie daje szansy na
-wykonanie `trap EXIT`**, więc katalog-lock trzeba zwolnić, a `trap` wyczyścić,
-*zanim* padnie `exec`.
+**Objaw:** w logu jest „koncze sesje screen", `screen -ls` pokazuje tylko nową
+sesję, a `ps` — **dwa** procesy `make autoupdate`; starszy ma PPID=1 i wyjście na
+`/dev/pts/N (deleted)`. Produkcja (2026-11): duch żył tydzień.
+
+**Przyczyna** (odtworzone na screenie 4.9, make 4.4, dash — za każdym razem):
+
+1. `screen -X quit` zamyka terminal, a jądro wysyła SIGHUP **tylko liderowi sesji
+   terminala**. Liderem jest `make` (`exec env … make autoupdate`). Zmierzone
+   programem z obsługą SIGHUP: lider dostaje sygnał od razu, jego dziecko — dopiero
+   gdy lider się zakończy.
+2. `make` po SIGHUP **czeka na swoje dzieci**, zanim się zakończy. Dzieckiem jest
+   `sh -c 'while true …'`, które sygnału nie dostało i nigdy się nie kończy.
+
+Dotyczy więc **każdego** zamknięcia sesji — także ręcznego `screen -X quit`.
+
+**Skutek gorszy niż podwójna praca.** Duch pobiera obrazy i woła `make run`, ale
+zapis na nieistniejący terminal zwraca EIO: komendy recept i sam `make` kończą się
+błędem przed `up` (na prawdziwym Makefile i atrapie dockera: `compose pull`,
+`compose build`, koniec). Nowa pętla zastaje obrazy już pobrane — patrz
+[następna sekcja](#obrazy-niewdrozone).
+
+**Poprawka** siedzi w całości w `scripts/autoupdate.sh`, bo tylko on działa w pętlach
+już uruchomionych (`mk/deployment.mk` mają zamrożony): na starcie cyklu skrypt
+sprawdza, czy jego stdout to `/dev/pts/N (deleted)` — jeśli tak, kończy pętlę, nie
+robiąc nic więcej; samorestart po `screen -X quit` kończy pętlę od razu. Dzięki temu
+sprzątają się też duchy powstałe przed poprawką.
+
+!!! danger "Anti-fixy — nie rób tego"
+    - **Nie wracaj do `exec screen … -X quit`** jako ostatniego kroku — po nim nie
+      ma już kto zakończyć pętli.
+    - **Nie rozpoznawaj ducha po `$STY` ani po PPID** — `$STY` dziedziczy też tmux
+      uruchomiony wewnątrz screena, a PID-y są używane ponownie. Fałszywe wykrycie
+      to cicha śmierć auto-update.
+    - **Nie loguj po `kill "$PPID"`** — koniec lidera wysyła SIGHUP także nam,
+      wpis przepada (sprawdzone).
+    - **Nie zabijaj rodzica bez sprawdzenia jego komendy** — przy wywołaniu z crona
+      albo z ręki rodzicem jest coś innego.
+
+### Obraz pobrany, a niewdrożony {#obrazy-niewdrozone}
+
+Porównanie ID przed i po `pull` nie widzi obrazu, który pobrał ktoś inny: ręczne
+`make pull`, przerwany cykl, deploy zakończony błędem. Wdrożenie przepadało do
+następnej wersji obrazu. Sekcja 2b porównuje więc obrazy **działających
+kontenerów** z obrazami spod ich tagów.
+
+!!! danger "Anti-fixy — nie rób tego"
+    - **Nie usuwaj zwłoki** (`AUTOUPDATE_ZALEGLE_MINUTES`) — w fazie banera
+      `make run-with-warning` obrazy są pobrane, a kontenery stare; bez zwłoki pętla
+      odpaliłaby drugie, równoległe `make run`.
+    - **Nie usuwaj pliku `.autoupdate-zalegle`** ani nie ponawiaj wpisu `wdrazano` —
+      kontener, który mimo deployu zostaje na starym ID, oznaczałby pełny redeploy
+      co cykl, jak w [przypadku `none`](#przejscia-zdo-none-nie-sa-zmiana-wersji).
+    - **Nie porównuj kontenerów spoza `docker compose config --services`** — usług
+      z wyłączonym profilem `make up` nie odtwarza, różnica nigdy by nie znikła.
+
+Dla **commitów** takiej ścieżki nie ma: po `git pull` i nieudanym `make run`
+następny cykl nie widzi zmian w gicie.
+
+### Zwolnij lock **przed** `screen -X quit`
+
+Samorestart pętli kończy własną sesję screen, a zaraz potem samą pętlę. Skrypt
+może wtedy zginąć w połowie kroku, więc katalog-lock trzeba zwolnić, a `trap`
+wyczyścić, *zanim* padnie `screen -X quit`.
 
 !!! danger "Osierocony lock zabija auto-update na zawsze"
     Każdy kolejny cykl kończy się wtedy na „inny cykl trwa" — jedna linia w logu
@@ -115,7 +175,7 @@ kończyła każdą iterację na „inny cykl trwa". Które przerwania osierocaj�
 
 | Przerwanie | Lock |
 |---|---|
-| SIGHUP (`screen -X quit`, zamknięcie terminala), SIGTERM (`kill`) | zwolniony — `trap EXIT` się wykonuje |
+| SIGHUP, SIGTERM (`kill`) | zwolniony — `trap EXIT` się wykonuje. Samo `screen -X quit` SIGHUP-a skryptowi [nie wysyła](#petla-duch) |
 | SIGKILL (`kill -9`, OOM killer) | **osierocony** |
 | restart / awaria hosta | **osierocony** — katalog leży na dysku |
 

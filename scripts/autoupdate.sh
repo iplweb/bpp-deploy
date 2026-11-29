@@ -4,7 +4,8 @@
 #
 # Sprawdza, czy pojawil sie nowszy commit na origin/main LUB nowszy obraz Docker.
 # Jesli tak: (opcjonalny backup) -> git pull --ff-only -> make run.
-# Bezstanowy i idempotentny: brak zmian -> nic nie robi, exit 0.
+# Idempotentny: brak zmian -> nic nie robi, exit 0. Jedyny stan miedzy cyklami to
+# .autoupdate-zalegle (obrazy pobrane, a niewdrozone — sekcja 2b).
 #
 # Harmonogram jest ZEWNETRZNY — `make autoupdate` odpala ten skrypt w petli pod
 # screen/tmux; ten sam skrypt dziala tez 1:1 pod cronem/systemd. Skrypt wolany
@@ -23,6 +24,12 @@
 #                                  deploy -> odblokowanie). Puste/0 = jak dotad.
 #   AUTOUPDATE_SELF_RESTART=0   -> wylacza samorestart petli po zmianie jej
 #                                  wlasnego kodu (patrz sekcja 5)
+#   AUTOUPDATE_ZALEGLE_MINUTES=60 -> po tylu minutach obraz pobrany przez kogos
+#                                  innego, a niewdrozony, zostaje wdrozony
+#                                  (sekcja 2b); 0 = wylaczone
+#   AUTOUPDATE_ZALEGLE_FILE     -> nadpisanie pliku stanu sekcji 2b (testy)
+#   AUTOUPDATE_CRON_LOG         -> log straznika; tu trafiaja komunikaty, ktore
+#                                  musza przezyc sesje screen
 #
 # `make run` dostaje BPP_SKIP_HEALTH_GATE=1 — inaczej prompt [s]/[d] bramki
 # zdrowia zablokowalby petle pod pseudo-TTY screena (kontrakt z CLAUDE.md).
@@ -38,6 +45,49 @@ DOCKER="${DOCKER:-docker}"
 LOCK_DIR="${AUTOUPDATE_LOCK_DIR:-$REPO_DIR/.autoupdate.lock.d}"
 
 log() { printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+
+# Komunikat, ktory MUSI przezyc sesje screen: bufor okna ginie razem z nia.
+# Log straznika to jedyne miejsce, do ktorego operator potem zajrzy.
+log_trwaly() {
+	printf '%s  autoupdate: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" \
+		>> "${AUTOUPDATE_CRON_LOG:-$REPO_DIR/.autoupdate-cron.log}" 2>/dev/null || true
+}
+
+# Czy nasz rodzic to petla `while` z `make autoupdate`. Skrypt wolany z crona,
+# systemd albo z reki ma innego rodzica i jego nie wolno zabic.
+#
+# `kill "$PPID"` konczy petle (make pada zaraz po niej) i MUSI byc ostatnia
+# czynnoscia: koniec lidera sesji terminala wysyla SIGHUP takze nam.
+rodzic_to_petla() {
+	case "$(ps -p "$PPID" -o args= 2>/dev/null)" in
+		*while*scripts/autoupdate.sh*) return 0 ;;
+	esac
+	return 1
+}
+
+# --- 0. Petla-duch: sesja screen zamknieta, a petla zyje ---------------------
+# Zamkniecie sesji (`screen -X quit`, smierc screena) NIE konczy petli. Jadro
+# wysyla SIGHUP tylko liderowi sesji terminala, czyli make'owi, a make po SIGHUP
+# czeka na swoje dziecko — a tym dzieckiem jest nieskonczony `while`, ktory
+# sygnalu nie dostaje. Duch pracuje potem obok nowej petli i szkodzi: pobiera
+# obrazy, po czym `make run` pada na zapisie do nieistniejacego terminala, a nowa
+# petla widzi obrazy juz pobrane (produkcja, 2026-11: tydzien bez wdrozen).
+#
+# Sprawdzenie siedzi TUTAJ, a nie w ciele petli, bo tylko ten skrypt dziala takze
+# w petlach juz uruchomionych (mk/deployment.mk maja zamrozony). PRZED lockiem:
+# duch nie moze go zajmowac. Warunek dotyczy stdout — petla swiadomie odlaczona
+# z wyjsciem do pliku to nie duch. /proc jest tylko na Linuksie, wiec na macOS
+# sprawdzenie po prostu nie zadziala (petla produkcyjna zyje na Linuksie).
+case "$(readlink "/proc/$$/fd/1" 2>/dev/null)" in
+	"/dev/pts/"*" (deleted)")
+		if rodzic_to_petla; then
+			log_trwaly "terminal petli juz nie istnieje (sesja screen \"${STY:-?}\" zamknieta) — koncze osierocona petle (PID $PPID)."
+			kill "$PPID"
+		else
+			log_trwaly "terminal juz nie istnieje, a rodzic (PID $PPID) nie wyglada na petle — pomijam cykl."
+		fi
+		exit 0 ;;
+esac
 
 # --- Lock (mkdir jest atomowy i przenosny; flock nie ma na macOS) ------------
 # Zajety lock: inny cykl auto-update trwa — nie nakladamy sie. (Reczny `make run`
@@ -286,8 +336,94 @@ if [ "$image_changed" -eq 1 ]; then
 	log "Wykryto nowszy obraz Docker."
 fi
 
+# --- 2b. Obrazy pobrane, a niewdrozone ----------------------------------------
+# Porownanie przed/po nie widzi obrazu, ktory pobral ktos inny: reczne
+# `make pull`, cykl przerwany po pull, deploy zakonczony bledem. Takie wdrozenie
+# przepadalo az do nastepnej wersji obrazu. Dlatego, gdy nic innego nie wyzwala
+# deployu, porownujemy obrazy DZIALAJACYCH kontenerow z obrazami spod ich tagow.
+#
+# Bezpieczniki (nie upraszczac — docs/rozwoj/pulapki-wdrozenia.md):
+#   * zwloka AUTOUPDATE_ZALEGLE_MINUTES od zauwazenia: miedzy `pull` a `up`
+#     recznego wdrozenia (zwlaszcza run-with-warning w fazie banera) roznica jest
+#     normalna, a drugie rownolegle `make run` grozniejsze niz spoznione;
+#   * para obraz+ID jest wdrazana ta sciezka NAJWYZEJ RAZ. Gdyby kontener mimo
+#     deployu zostal na starym ID, byloby to wdrazanie w kolko — dokladnie ta
+#     petla, ktora opisuje komentarz o `none` wyzej;
+#   * brak tagu (`none`) nie jest zaleglosc; kontener spoza aktywnych uslug
+#     (profil wylaczony) tez nie, bo `make up` go nie odtworzy;
+#   * blad dockera albo zapisu stanu = brak deployu.
+ZALEGLE_FILE="${AUTOUPDATE_ZALEGLE_FILE:-$REPO_DIR/.autoupdate-zalegle}"
+ZALEGLE_MINUTES="${AUTOUPDATE_ZALEGLE_MINUTES:-60}"
+case "$ZALEGLE_MINUTES" in
+	*[!0-9]*)
+		log "OSTRZEZENIE: AUTOUPDATE_ZALEGLE_MINUTES='$ZALEGLE_MINUTES' to nie liczba minut — przyjmuje 60."
+		ZALEGLE_MINUTES=60 ;;
+esac
+
+# "obraz ID_spod_tagu" dla kontenerow dzialajacych na innym ID.
+obrazy_niewdrozone() {
+	kontenery="$("$DOCKER" compose ps -q 2>/dev/null)" || return 0
+	uslugi="$("$DOCKER" compose config --services 2>/dev/null)" || return 0
+	[ -n "$kontenery" ] && [ -n "$uslugi" ] || return 0
+	# shellcheck disable=SC2086  # lista ID, celowo dzielona na slowa
+	"$DOCKER" inspect --format '{{.Config.Image}} {{.Image}} {{index .Config.Labels "com.docker.compose.service"}}' $kontenery 2>/dev/null \
+		| while IFS=' ' read -r img id_kontenera usluga; do
+			grep -qxF -- "$usluga" <<< "$uslugi" || continue
+			id_tagu="$(awk -v i="$img" '$1 == i { print $2; exit }' <<< "$ids_after")"
+			case "$id_tagu" in ''|none|"$id_kontenera") continue ;; esac
+			printf '%s %s\n' "$img" "$id_tagu"
+		done | sort -u
+}
+
+# Stan: wiersze "obraz ID od=<epoch>" (czeka) albo "obraz ID wdrazano". Wpis
+# "wdrazano" zostaje, dopoki tag wskazuje na to ID; "od=" — dopoki trwa roznica.
+zalegle_stan() {
+	awk -v i="$1" -v d="$2" '$1 == i && $2 == d { print $3; exit }' "$ZALEGLE_FILE" 2>/dev/null
+}
+zalegle_zapisz() {
+	{ printf '%s' "$1" > "$ZALEGLE_FILE.tmp" && mv "$ZALEGLE_FILE.tmp" "$ZALEGLE_FILE"; } 2>/dev/null && return 0
+	log "OSTRZEZENIE: nie moge zapisac $ZALEGLE_FILE — zaleglych obrazow nie wdrazam."
+	return 1
+}
+
+zalegle_wdroz=0
+zalegle_po_probie=""
+if [ "$git_changed" -eq 0 ] && [ "$image_changed" -eq 0 ] && [ "${ZALEGLE_MINUTES:-0}" -gt 0 ]; then
+	teraz="$(date +%s)"
+	stan=""
+	while IFS=' ' read -r img id; do
+		if [ -n "$img" ] && [ "$(zalegle_stan "$img" "$id")" = wdrazano ]; then
+			stan="$stan$img $id wdrazano"$'\n'
+		fi
+	done <<< "$ids_after"
+	zalegle_po_probie="$stan"
+
+	while IFS=' ' read -r img id; do
+		[ -n "$img" ] || continue
+		wpis="$(zalegle_stan "$img" "$id")"
+		if [ "$wpis" = wdrazano ]; then
+			log "  $img: kontener nadal nie dziala na $(krotkie_id "$id") mimo wdrozenia — nie ponawiam. Recznie: make run"
+			continue
+		fi
+		od="${wpis#od=}"
+		case "$od" in ''|*[!0-9]*) od="$teraz" ;; esac
+		stan="$stan$img $id od=$od"$'\n'
+		zalegle_po_probie="$zalegle_po_probie$img $id wdrazano"$'\n'
+		if [ $((teraz - od)) -ge $((ZALEGLE_MINUTES * 60)) ]; then
+			zalegle_wdroz=1
+			log "  $img: $(krotkie_id "$id") pobrany, ale niewdrozony od ponad $ZALEGLE_MINUTES min."
+		else
+			log "  $img: $(krotkie_id "$id") pobrany, ale niewdrozony — wdroze, jesli potrwa to $ZALEGLE_MINUTES min."
+		fi
+	done <<< "$(obrazy_niewdrozone)"
+
+	if [ -n "$stan" ] || [ -e "$ZALEGLE_FILE" ]; then
+		zalegle_zapisz "$stan" || zalegle_wdroz=0
+	fi
+fi
+
 # --- 3. Decyzja --------------------------------------------------------------
-if [ "$git_changed" -eq 0 ] && [ "$image_changed" -eq 0 ]; then
+if [ "$git_changed" -eq 0 ] && [ "$image_changed" -eq 0 ] && [ "$zalegle_wdroz" -eq 0 ]; then
 	log "Brak zmian (commity i obrazy aktualne) — nic nie robie."
 	exit 0
 fi
@@ -300,6 +436,12 @@ if [ "${AUTOUPDATE_DB_BACKUP:-0}" = "1" ]; then
 		log "BLAD: backup bazy nieudany — PRZERYWAM deploy (fail-safe)."
 		exit 1
 	fi
+fi
+
+# Proba odnotowana PRZED wdrozeniem: deploy, ktory padnie albo zostanie
+# przerwany, nie moze sie powtarzac co cykl.
+if [ "$zalegle_wdroz" -eq 1 ]; then
+	zalegle_zapisz "$zalegle_po_probie" || exit 1
 fi
 
 # Odcisk plikow, ktore definiuja SAMA PETLE (patrz sekcja 5). Musi byc zdjety
@@ -389,20 +531,28 @@ if [ -z "$sesja" ] || [ "$straznik" -eq 0 ]; then
 	exit 0
 fi
 
-# Komunikat MUSI przezyc sesje: `screen -X quit` kasuje bufor okna razem z nia,
-# wiec operator nie zobaczylby, dlaczego petla zniknela. Log straznika to
-# jedyne miejsce, do ktorego zajrzy (tam laduje tez jego wskrzeszenie).
-log_straznika="${AUTOUPDATE_CRON_LOG:-$REPO_DIR/.autoupdate-cron.log}"
-printf '%s  autoupdate: kod petli zmieniony przez git pull — koncze sesje screen "%s", straznik podniesie ja w nowej wersji.\n' \
-	"$(date '+%Y-%m-%d %H:%M:%S')" "$sesja" >> "$log_straznika" 2>/dev/null || true
+log_trwaly "kod petli zmieniony przez git pull — koncze sesje screen \"$sesja\", straznik podniesie ja w nowej wersji."
 
 log "Koncze sesje screen '$sesja' — straznik podniesie petle w nowej wersji (do 15 min)."
 
-# LOCK LECI PRZED ZABICIEM SESJI. `screen -X quit` ubija ten proces bez szansy
-# na `trap EXIT`, wiec osierocony katalog locka zatrzymalby KAZDY nastepny cykl
-# komunikatem "inny cykl auto-update trwa" — auto-update bylby martwy, a jedynym
-# sladem jedna linijka w logu.
+# LOCK LECI PRZED ZABICIEM SESJI. Zaleznie od tego, kto jest liderem terminala,
+# `screen -X quit` moze ubic ten proces od razu, bez szansy na `trap EXIT`, a
+# osierocony katalog locka zatrzymalby nastepne cykle komunikatem "inny cykl
+# auto-update trwa".
 trap - EXIT
 lock_release
 
-exec screen -S "$sesja" -X quit
+# Pelne $STY, nie sama nazwa: przy dwoch sesjach o tej samej nazwie `-S nazwa`
+# jest niejednoznaczne i screen nie zamyka zadnej.
+if ! screen -S "$STY" -X quit; then
+	log_trwaly "nie moge zamknac sesji screen \"$STY\" — petla dziala dalej ze starym kodem."
+	exit 0
+fi
+
+# Sama sesja NIE WYSTARCZA (nie wracac do `exec screen ... quit`): petla `while`
+# przezywa jej zamkniecie — patrz sekcja 0. Najpierw sesja, potem petla: odwrotnie
+# koniec petli zabiera terminal i ten proces moze nie zdazyc zamknac sesji.
+if rodzic_to_petla; then
+	kill "$PPID"
+fi
+exit 0
