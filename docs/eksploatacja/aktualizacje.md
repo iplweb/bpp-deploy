@@ -224,7 +224,11 @@ cykl**:
    i kierunek zmiany, np. `iplweb/bpp_appserver:latest  a1b2c3d4e5f6 -> 9a8b7c6d5e4f`;
 3. jeśli **jest** nowy commit **lub** nowy obraz → opcjonalny backup bazy →
    `git pull --ff-only` → `make run`. Jeśli **nie** ma zmian → cykl kończy się
-   po cichu, nic nie jest restartowane.
+   po cichu, nic nie jest restartowane;
+4. obraz **pobrany, ale niewdrożony** (np. po ręcznym `make pull` albo nieudanym
+   wdrożeniu) jest wdrażany po `AUTOUPDATE_ZALEGLE_MINUTES` od zauważenia — każda
+   wersja obrazu **najwyżej raz**. Zwłoka chroni przed wejściem w trwające ręczne
+   wdrożenie. Jeśli obraz ma czekać pobrany dłużej, ustaw `0`.
 
 !!! note "Samo zniknięcie tagu to nie jest nowsza wersja"
     W logu może pojawić się linia w rodzaju:
@@ -258,7 +262,10 @@ screen -r bpp-autoupdate      # podgląd (Ctrl-A D = odłącz)
 
 `make screen-with-autoupdate` jest **idempotentny**: gdy sesja już działa, nie
 uruchamia drugiej. Nazwę sesji można zmienić przez `AUTOUPDATE_SCREEN_NAME`.
-Zatrzymanie: `screen -S bpp-autoupdate -X quit`.
+Zatrzymanie: `screen -S bpp-autoupdate -X quit`. Po zamknięciu sesji proces
+`make autoupdate` może być jeszcze widoczny w `ps` (śpi do końca odstępu), ale
+niczego już nie wdroży: budząc się, rozpoznaje brak terminala i kończy się sam,
+z wpisem „koncze osierocona petle" w logu strażnika.
 
 !!! warning "Pętla pod `screen` nie ma Twojego agenta SSH"
     Jeśli repozytorium jest sklonowane po SSH (`git@github.com:…`), a klucz
@@ -418,6 +425,7 @@ truncate -s 0 "$BPP_CONFIGS_DIR/logs/autoupdate-cron.log"
 | `AUTOUPDATE_DB_BACKUP` | `0` (wył.) | `1` = `make db-backup` **przed** każdym auto-deployem. Gdy backup się nie uda, deploy jest przerywany (fail-safe). |
 | `AUTOUPDATE_SCREEN_NAME` | `bpp-autoupdate` | Nazwa sesji `screen` używana przez `make screen-with-autoupdate`. |
 | `AUTOUPDATE_LOCK_MAX_AGE_MINUTES` | `120` | Po tylu minutach trwający cykl jest zgłaszany w logu jako **wiszący** (z PID-em i podpowiedzią, co sprawdzić). Locka żywego procesu auto-update **nie przejmuje** — patrz [Zabezpieczenia](#zabezpieczenia). |
+| `AUTOUPDATE_ZALEGLE_MINUTES` | `60` | Po tylu minutach obraz pobrany, a niewdrożony, zostaje wdrożony (jednorazowo). `0` = wyłączone. Sprawdzane co cykl, więc realnie w najbliższym cyklu po upływie. |
 | `AUTOUPDATE_WARNING_MINUTES` | — (wył.) | Gdy > 0, auto-deploy najpierw wywiesza baner na tyle minut, potem blokuje serwis, wdraża i odblokowuje. Szczegóły: [Przerwa techniczna z ostrzeżeniem](przerwa-techniczna.md). |
 | `AUTOUPDATE_CRON_SCHEDULE` | `*/15 * * * *` | Harmonogram wpisu-strażnika instalowanego przez `make setup-autoupdate-cron`. Akceptuje pięć pól cronowych albo makro (`@reboot`, `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly`, `@annually`). |
 | `AUTOUPDATE_CRON_LOG` | `$BPP_CONFIGS_DIR/logs/autoupdate-cron.log` | Plik, do którego strażnik dopisuje swoje wyjście; w tym samym katalogu ląduje kopia zapasowa crontaba. |
