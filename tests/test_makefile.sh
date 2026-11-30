@@ -723,6 +723,38 @@ test_nginx2root_guard() {
 }
 
 # ============================================================
+# TEST 11d3: regula WAF 10015 (whoami) — dokladny zakres
+# ============================================================
+# CRS 4.31 przestal skanowac REQUEST_FILENAME regula 932260, wiec test-waf.sh
+# na biezacym obrazie nie zauwazy rozszerzenia sciezki. Na instalacjach ze
+# starszym obrazem (tag plywa) takie rozszerzenie nadal byloby dziura.
+
+test_waf_whoami_zakres() {
+    yellow "=== Test 11d3: zakres reguly WAF 10015 (whoami) ==="
+
+    local szablon="$REPO_DIR/defaults/webserver/modsecurity-override.conf.template"
+    local regula
+    # Od SecRule, w ktorej stoi id:10015, do pierwszej pustej linii po niej.
+    regula="$(awk '/^SecRule/ { blok = "" }
+        { blok = blok $0 "\n" }
+        /id:10015,/ { trafiona = 1 }
+        trafiona && /^$/ { exit }
+        trafiona { wynik = blok }
+        END { printf "%s", wynik }' "$szablon")"
+
+    if printf '%s\n' "$regula" | grep -qF 'SecRule REQUEST_FILENAME "@streq /api/v1/whoami/"'; then
+        pass "10015: dokladna sciezka /api/v1/whoami/ (@streq)"
+    else
+        fail "10015 nie uzywa @streq /api/v1/whoami/ — wykluczenie objeloby inne sciezki"
+    fi
+    if [ "$(printf '%s\n' "$regula" | grep -o 'ctl:[^"]*')" = "ctl:ruleRemoveTargetById=932260;REQUEST_FILENAME" ]; then
+        pass "10015: zdejmuje tylko 932260 i tylko z REQUEST_FILENAME"
+    else
+        fail "10015 ma inne akcje ctl niz ruleRemoveTargetById=932260;REQUEST_FILENAME"
+    fi
+}
+
+# ============================================================
 # TEST 11e: pgbouncer — tylko appserver przez pule, reszta bezposrednio
 # ============================================================
 # Na WYRENDEROWANYM `docker compose config` (grep po zrodle nie widzi
@@ -4156,6 +4188,7 @@ test_compose_shell_vars_escaped
 test_waf_audit_only_rules
 test_nginx_global_limits_wired
 test_nginx2root_guard
+test_waf_whoami_zakres
 test_pgbouncer_compose
 test_external_sentinel_logs_in
 test_ofelia_restart_signals
