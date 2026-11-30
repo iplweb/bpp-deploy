@@ -1171,7 +1171,10 @@ Znalezione 2026-11-09 w audit logu produkcji przy okazji [10013](#formularz-mult
 - **10014:** `next` przechodzi przez `url_has_allowed_host_and_scheme`
   i ląduje w nagłówku `Location`, nie w powłoce — zdejmujemy tylko 932 i tylko
   z `next`. SQLi/XSS/LFI na `next` i cały CRS na `username`/`password` zostają.
-- **10015:** jedna reguła, jedna zmienna, dokładna ścieżka.
+- **10015:** jedna reguła, jedna zmienna, dokładna ścieżka. CRS 4.31 (obraz
+  z 2026-11-28) sam naprawił ten fałszywy alarm: `932260` nie skanuje już
+  `REQUEST_FILENAME`. Reguła zostaje dla instalacji ze starszym obrazem — tag
+  jest pływający.
 - **10016:** nazwy kluczy JSON-RPC nie są nigdzie używane jako ścieżki plików;
   dotyczy też publicznego `/mcp`, gdzie wartości argumentów zostają chronione.
 - **10017:** `/mcp/auth` odrzuca żądanie bez ważnego tokenu, zanim narzędzie
@@ -1180,8 +1183,14 @@ Znalezione 2026-11-09 w audit logu produkcji przy okazji [10013](#formularz-mult
 
 Kontrole w `make test-waf`: FP z produkcji przechodzą; `CENA:` RCE w `next`
 i SQLi na `/mcp/auth` przechodzą; SQLi w `next`, RCE w `username`, RCE
-w query stringu whoami, `/api/v1/whoami/x/`, SQLi na publicznym `/mcp` oraz
-te same payloady na `/bpp/szukaj/` dalej blokują.
+w query stringu `/api/v1/whoami/` i `/api/v1/whoami/x/`, SQLi na publicznym
+`/mcp` oraz te same payloady na `/bpp/szukaj/` dalej blokują.
+
+Gołe `/api/v1/whoami/x/` nie jest już kontrolą: od CRS 4.31 przechodzi, bo
+upstream przestał skanować ścieżkę. Dwie kontrole 10015 strzelają ładunkiem
+`x=wget http://example.org/a`, który na CRS 4.30.0 i 4.31.0 zapala **wyłącznie**
+`932260` (w `ARGS:x`, plus progowe `949110`). Dokładnej ścieżki w regule pilnuje
+statycznie `test_waf_whoami_zakres` w `tests/test_makefile.sh`.
 
 ## Importer publikacji — reguły 10019, 10020 {#importer-publikacji}
 
