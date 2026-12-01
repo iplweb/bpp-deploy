@@ -125,7 +125,9 @@ services:
       # interval: 10s zeby workery (depends_on appserver: service_healthy)
       # ruszyly szybciej po faktycznym ready gunicorna. start_period 1800s
       # zostaje - to grace dla Phase 1 (migracje).
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health/"]
+      # X-Forwarded-Proto jak zza nginx: bez niego SECURE_SSL_REDIRECT oddaje 301,
+      # ktore `curl -f` uznaje za sukces - sonda nie dotykala bazy ani redisa.
+      test: ["CMD", "curl", "-fsS", "-H", "X-Forwarded-Proto: https", "http://127.0.0.1:8000/health/"]
       interval: 10s
       timeout: 5s
       start_period: 1800s

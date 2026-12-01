@@ -5,6 +5,10 @@
 ### Compose-level
 
 - `authserver` — HTTP `/health/`
+- `appserver` — HTTP `/health/` z nagłówkiem `X-Forwarded-Proto: https` (baza
+  i redis). Bez nagłówka Django odpowiada przekierowaniem 301 na https, które
+  `curl -f` uznaje za sukces. Nie jest obserwowany przez autoheal; workery
+  czekają na niego `service_healthy`.
 - `redis` — `redis-cli ping`
 - `grafana` — HTTP `/api/health`
 - `backup-runner` — dostęp do socketu Dockera (`docker version`) **oraz** powłoka
