@@ -64,6 +64,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
     -keyout "$TMP/ssl/key.pem" -out "$TMP/ssl/cert.pem" \
     -subj "/CN=$HOST_NAME" >/dev/null 2>&1
 echo "statyczny" > "$TMP/static/plik.txt"
+echo "<urlset/>" > "$TMP/static/sitemap-jednostka-1.xml"
+echo "gz" > "$TMP/static/sitemap-jednostka-1.xml.gz"
 # uid 101 musi przejsc przez katalogi i przeczytac klucz (patrz test-waf.sh)
 chmod -R a+rX "$TMP"
 
@@ -221,6 +223,21 @@ if start_webserver -e BPP_NGINX_GLOBAL_RATE=1 -e BPP_NGINX_GLOBAL_BURST=3 -e BPP
         || zle "klient B dostal $B — limit dziala per-IP, a nie globalnie"
     [ "$(policz 200 <<<"$S")" -eq 1 ] \
         && ok "/static/ poza limitem" || zle "/static/ przy wyczerpanej puli: $S"
+
+    # Mapy strony zmieniaja sie co noc pod ta sama nazwa: krotki cache, bez
+    # `immutable`. Zwykly plik obok zostaje przy 30 dniach.
+    for plik in sitemap-jednostka-1.xml sitemap-jednostka-1.xml.gz; do
+        H="$(klient b "curl -sk -D - -o /dev/null \$U/static/$plik" | tr -d '\r')"
+        if grep -q ' 200' <<<"$H" && grep -qi '^cache-control: max-age=3600' <<<"$H" \
+            && ! grep -qi immutable <<<"$H"; then
+            ok "/static/$plik: cache 1h"
+        else
+            zle "/static/$plik: $H"
+        fi
+    done
+    H="$(klient b 'curl -sk -D - -o /dev/null $U/static/plik.txt' | tr -d '\r')"
+    grep -qi '^cache-control: .*immutable' <<<"$H" \
+        && ok "/static/plik.txt: nadal immutable" || zle "/static/plik.txt: $H"
 else
     zle "nginx nie wstal (test tempa)"
 fi
