@@ -17,7 +17,7 @@ podłączyć BPP i za co od tej pory odpowiadasz sam.
 | | Baza w Dockerze | Baza zewnętrzna |
 |---|---|---|
 | Kontener `dbserver` | prawdziwy PostgreSQL | **wartownik** (`postgres:<major>-alpine`): loguje się do bazy (healthcheck), i daje `psql`/`pg_dump` w pasującej wersji |
-| Strojenie (`shared_buffers`, `max_connections`…) | automatyczne przy każdym starcie | **Twoje** — gotowiec: [`make db-autotune-external`](#4-strojenie) |
+| Strojenie (`shared_buffers`, `max_connections`…) | `make db-autotune` (albo automatycznie przy starcie) | **Twoje** — gotowiec: [`make db-autotune-external`](#4-strojenie) |
 | Kodowanie i kolacja (ICU `pl-PL`) | ustawiane przy pierwszym starcie | **Twoje** — przy `CREATE DATABASE` |
 | Upgrade PostgreSQL | `make upgrade-postgres` | po Twojej stronie ([PostgreSQL](postgresql.md#tryb-external)) |
 | Nocny backup (`pg_dump`) | działa | **działa** — przez wartownika, dump ląduje na hoście BPP |
@@ -173,8 +173,11 @@ Baza w Dockerze stroi się sama; zewnętrznej BPP nie widzi, więc gotowiec licz
 z jej parametrów:
 
 ```bash
-make db-autotune-external RAM=16G CPU=8    # RAM i rdzenie SERWERA BAZY
+make db-autotune-external RAM=16G CPU=8 DISK=ssd   # RAM, rdzenie i dysk SERWERA BAZY
 ```
+
+`DISK=` (`ssd`, `siec`, `hdd`) jest opcjonalny — dokleja `random_page_cost`
+i `effective_`/`maintenance_io_concurrency`; bez niego PostgreSQL zakłada dysk talerzowy.
 
 Dostajesz fragment `postgresql.conf`, to samo jako `ALTER SYSTEM`, listę
 parametrów wymagających restartu i porównanie z obecnymi ustawieniami.
@@ -203,6 +206,7 @@ dochodzić do bazy:
 ```bash
 BPP_DB_RAM=16G
 BPP_DB_CPUS=8     # opcjonalnie; domyślne CPU= dla make db-autotune-external
+BPP_DB_DISK=ssd   # opcjonalnie; domyślne DISK= dla make db-autotune-external
 ```
 
 Z tymi zmiennymi `make db-autotune-external` nie potrzebuje już parametrów.

@@ -160,7 +160,22 @@ dbshell-psql:
 #   make db-autotune-external RAM=16G CPU=8
 .PHONY: db-autotune-external
 db-autotune-external:
-	@bash scripts/db-autotune-external.sh "$(or $(RAM),$(BPP_DB_RAM))" "$(or $(CPU),$(BPP_DB_CPUS))"
+	@bash scripts/db-autotune-external.sh "$(or $(RAM),$(BPP_DB_RAM))" "$(or $(CPU),$(BPP_DB_CPUS))" "$(or $(DISK),$(BPP_DB_DISK))"
+
+# Strojenie bazy w DOCKERZE liczone na hoscie: RAM/CPU z DBSERVER_MEM_LIMIT /
+# DBSERVER_CPU_LIMIT + pomiar dysku (fio) -> blok POSTGRESQL_CONF_* w .env.
+# Przy ZATRZYMANYM stacku (inaczej odmawia; FORCE=1 = mimo to). Potem make up.
+#   make stop && make db-autotune && make up
+#   make db-autotune DIR=/sciezka/na/dysku/z/danymi
+.PHONY: db-autotune db-autotune-auto
+db-autotune:
+	@DIR="$(DIR)" FORCE="$(FORCE)" bash scripts/db-autotune.sh
+
+# Krok `make up`: pierwsze strojenie tylko przy zatrzymanym dbserverze i braku
+# bloku w .env; przy skonfigurowanym hoscie najwyzej ostrzezenie o zmianie
+# limitow. Fail-open (exit 0). Logika: scripts/db-autotune.sh --auto.
+db-autotune-auto:
+	@bash scripts/db-autotune.sh --auto
 
 ps-dbserver:
 	@docker compose exec dbserver $(PG_HASLO_Z_KONTENERA) \

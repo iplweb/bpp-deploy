@@ -71,8 +71,9 @@ shadow_lock_release() {
 
 # shadow_start_db <obraz> <env_file> <katalog_z_dumpem> <db_name> <db_user> <db_password>
 # Lustro serwisu dbserver z docker-compose.database.yml. POSTGRESQL_RAM_THIS_MUCH_GB
-# zerujemy: wartosc dobrana pod produkcje przekroczylaby przyciety limit
-# shadow-bazy - autotune ma czytac jej cgroup.
+# zerujemy, a POSTGRESQL_CONF_* (make db-autotune) wylaczamy przez
+# BPP_AUTOTUNE_IGNORE_CONF=1: wartosci dobrane pod produkcje przekroczylyby
+# przyciety limit shadow-bazy - autotune ma czytac jej cgroup.
 shadow_start_db() {
     local image="$1" env_file="$2" dump_dir="$3" db_name="$4" db_user="$5" db_password="$6"
     docker network create "$SHADOW_NET" >/dev/null
@@ -85,6 +86,7 @@ shadow_start_db() {
         -e PGDATA=/var/lib/postgresql/data \
         -e POSTGRES_INITDB_ARGS="--locale-provider=icu --icu-locale=pl-PL" \
         -e POSTGRESQL_RAM_THIS_MUCH_GB= \
+        -e BPP_AUTOTUNE_IGNORE_CONF=1 \
         -v "$REPO_DIR/dbserver/docker-entrypoint-autotune.sh":/usr/local/bin/docker-entrypoint-autotune.sh:ro \
         -v "$REPO_DIR/dbserver/autotune.sh":/autotune.sh:ro \
         -v "$SHADOW_VOL":/var/lib/postgresql/data \

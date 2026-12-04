@@ -7,7 +7,8 @@
 # (bez --force-recreate) — Compose robi to sam, gdy zmieni sie obraz albo
 # konfiguracja uslugi. Nie widzi natomiast zmian TRESCI plikow bind-mountowanych,
 # a oba serwisy czytaja swoje skrypty tylko przy starcie:
-#   dbserver:  dbserver/docker-entrypoint-autotune.sh, dbserver/autotune.sh
+#   dbserver:  dbserver/docker-entrypoint-autotune.sh, dbserver/autotune.sh,
+#              dbserver/conf-z-env.sh
 #   pgbouncer: pgbouncer/entrypoint.sh
 # Suma trafia do labela tych uslug (docker-compose.database.yml,
 # docker-compose.pgbouncer.yml), wiec zmiana pliku po `git pull` zmienia
@@ -35,6 +36,7 @@ VAR=BPP_INFRA_FILES_HASH
 PLIKI=(
 	dbserver/docker-entrypoint-autotune.sh
 	dbserver/autotune.sh
+	dbserver/conf-z-env.sh
 	pgbouncer/entrypoint.sh
 )
 

@@ -2,7 +2,7 @@
 # ============================================================================
 # db-autotune-external.sh — autotune dla ZEWNETRZNEGO serwera PostgreSQL
 # ============================================================================
-# `make db-autotune-external RAM=16G CPU=8`
+# `make db-autotune-external RAM=16G CPU=8 [DISK=ssd|siec|hdd]`
 #
 # Baza w Dockerze stroi sie sama przy kazdym starcie (dbserver/autotune.sh,
 # RAM i rdzenie z cgroup kontenera). Baza zewnetrzna nie ma jak — nie
@@ -17,6 +17,11 @@
 # NICZEGO nie zmienia: ani w bazie, ani w .env. Jedno zrodlo wzorow
 # (autotune.sh) — nie kopiowac ich tutaj, bo rozjada sie z baza w Dockerze.
 #
+# DISK= (opcjonalny; w .env BPP_DB_DISK) — dysk SERWERA BAZY: ssd (tez nvme),
+# siec (Ceph/SAN/chmura, wolny SSD), hdd. Dokleja random_page_cost i
+# effective/maintenance_io_concurrency wg tej samej tabeli co make db-autotune
+# (scripts/lib-db-tune.sh). Dysku obcego serwera nie zmierzymy stad.
+#
 # Po co: max_connections ustawione za wysoko jak na RAM bazy (kazdy backend
 # moze wziac work_mem razy kilka) konczy sie padnieciem bazy pod skanem,
 # zanim zadziala jakikolwiek limit polaczen. autotune liczy max_connections
@@ -28,6 +33,8 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 AUTOTUNE="$REPO_DIR/dbserver/autotune.sh"
+# shellcheck source=lib-db-tune.sh
+. "$REPO_DIR/scripts/lib-db-tune.sh"
 
 # Parametry wymagajace RESTARTU PostgreSQL (context = postmaster). Reszta
 # z autotune'a wchodzi po pg_reload_conf(). Krok 3 bierze to z pg_settings
@@ -36,10 +43,11 @@ RESTART_KEYS=" max_connections shared_buffers wal_buffers max_worker_processes m
 
 usage() {
     cat >&2 <<'EOF'
-Uzycie: make db-autotune-external RAM=<pamiec> CPU=<rdzenie>
+Uzycie: make db-autotune-external RAM=<pamiec> CPU=<rdzenie> [DISK=<dysk>]
 
-  RAM  pamiec serwera bazy: 16G, 16GB, 16 (= GB), 512M, 16384MB
-  CPU  liczba rdzeni serwera bazy (np. 8)
+  RAM   pamiec serwera bazy: 16G, 16GB, 16 (= GB), 512M, 16384MB
+  CPU   liczba rdzeni serwera bazy (np. 8)
+  DISK  dysk serwera bazy: ssd (tez nvme), siec, hdd — opcjonalnie
 
 Bez parametrow (w terminalu) zapyta o oba.
 EOF
@@ -67,6 +75,7 @@ ram_to_mb() {
 
 RAM_IN="${1:-}"
 CPU_IN="${2:-}"
+DISK_IN="${3:-}"
 
 if [ -z "$RAM_IN" ] || [ -z "$CPU_IN" ]; then
     if [ -t 0 ]; then
@@ -87,6 +96,11 @@ case "$CPU_IN" in
     ''|*[!0-9]*|0) echo "BLAD: CPU='$CPU_IN' — podaj liczbe rdzeni, np. 8." >&2; exit 2 ;;
 esac
 CPU=$((10#$CPU_IN))
+DISK_KLASA=""
+if [ -n "$DISK_IN" ] && ! DISK_KLASA="$(dbtune_normalize_disk_class "$DISK_IN")"; then
+    echo "BLAD: DISK='$DISK_IN' — podaj ssd, siec albo hdd." >&2
+    exit 2
+fi
 
 DATABASE_COMPOSE="$(grep -E '^BPP_DATABASE_COMPOSE=' "$REPO_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
 EXTERNAL=0
@@ -94,8 +108,10 @@ EXTERNAL=0
 
 # Wylacznie linie "klucz = wartosc" (komentarze autotune'a mowia o zmiennych
 # srodowiskowych kontenera — przy wklejaniu na obcy serwer tylko myla).
-CONF="$(POSTGRESQL_RAM_THIS_MUCH_GB="$RAM_MB" POSTGRESQL_NPROC="$CPU" \
-        POSTGRESQL_UNSAFE_BUT_FAST='' sh "$AUTOTUNE" | grep -E '^[a-z_]+ = ')"
+CONF="$(POSTGRESQL_UNSAFE_BUT_FAST='' dbtune_autotune_lines "$RAM_MB" "$CPU" "$AUTOTUNE")"
+if [ -n "$DISK_KLASA" ]; then
+    CONF="$(dbtune_merge_lines "$CONF" "$(dbtune_disk_settings "$DISK_KLASA")")"
+fi
 
 if [ "$RAM_MB" -ge 1024 ] && [ $((RAM_MB % 1024)) -eq 0 ]; then
     RAM_OPIS="$((RAM_MB / 1024)) GB"
@@ -105,21 +121,21 @@ fi
 
 echo
 if [ "$EXTERNAL" -eq 0 ]; then
-    echo "UWAGA: ta instalacja ma baze w Dockerze — ona stroi sie sama przy starcie"
-    echo "(z DBSERVER_MEM_LIMIT). Ponizsze przyda sie tylko dla innego serwera."
+    echo "UWAGA: ta instalacja ma baze w Dockerze — dla niej jest make db-autotune"
+    echo "(limity z .env + pomiar dysku). Ponizsze przyda sie tylko dla innego serwera."
     echo
 fi
 
 cat <<EOF
 ==============================================================================
- 1. postgresql.conf — serwer bazy: RAM $RAM_OPIS, rdzeni $CPU
+ 1. postgresql.conf — serwer bazy: RAM $RAM_OPIS, rdzeni $CPU${DISK_KLASA:+, dysk $DISK_KLASA}
 ==============================================================================
 Wklej na KONIEC postgresql.conf albo zapisz jako osobny plik, np.
 /etc/postgresql/<wersja>/main/conf.d/bpp-autotune.conf (Debian/Ubuntu).
 Zakladamy, ze serwer jest DEDYKOWANY bazie — jesli dzieli maszyne z czyms
 innym, podaj RAM=<tyle, ile ma dostac PostgreSQL>.
 
-# --- BPP autotune ($(date +%Y-%m-%d)): RAM $RAM_OPIS, $CPU rdzeni ---
+# --- BPP autotune ($(date +%Y-%m-%d)): RAM $RAM_OPIS, $CPU rdzeni${DISK_KLASA:+, dysk $DISK_KLASA} ---
 # Wygenerowane przez make db-autotune-external (bpp-deploy, dbserver/autotune.sh)
 $CONF
 # --- koniec BPP autotune ---
@@ -152,6 +168,12 @@ Po zmianie max_connections zrestartuj tez pgbouncer, zeby przeliczyl pule:
   docker compose restart pgbouncer
 EOF
 
+if [ -z "$DISK_KLASA" ]; then
+    echo
+    echo "Bez DISK= powyzej nie ma random_page_cost (PostgreSQL zaklada wtedy dysk"
+    echo "talerzowy, 4.0). Serwer na SSD/NVMe: dodaj DISK=ssd; dysk sieciowy: DISK=siec."
+fi
+
 # Makefile eksportuje zmienne z $BPP_CONFIGS_DIR/.env, wiec widac je tutaj.
 if [ "$EXTERNAL" -eq 1 ] && [ -z "${BPP_DB_RAM:-}" ]; then
     echo
@@ -159,6 +181,7 @@ if [ "$EXTERNAL" -eq 1 ] && [ -z "${BPP_DB_RAM:-}" ]; then
     echo "liczy budzet polaczen (pula pgbouncera, limit nginx; make db-budget):"
     echo "  BPP_DB_RAM=$RAM_IN"
     echo "  BPP_DB_CPUS=$CPU"
+    if [ -n "$DISK_KLASA" ]; then echo "  BPP_DB_DISK=$DISK_IN"; fi
 fi
 
 # pgbouncer odejmuje od max_connections rezerwe na klientow bezposrednich
