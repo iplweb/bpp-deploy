@@ -36,6 +36,10 @@ mkdir -p "$BPP_CONFIGS_DIR/ssl"
 # pustego katalogu / nie wywalil sie przy starcie.
 mkdir -p "$BPP_CONFIGS_DIR/letsencrypt"
 mkdir -p "$BPP_CONFIGS_DIR/rclone"
+# Strojenie PostgreSQL (make db-autotune -> postgresql/autotune.env), bind-mount
+# dbservera. Zakladamy sami, zanim zrobi to Docker (jako root — operator nie
+# moglby potem zapisac pliku).
+mkdir -p "$BPP_CONFIGS_DIR/postgresql"
 mkdir -p "$BPP_CONFIGS_DIR/alloy"
 mkdir -p "$BPP_CONFIGS_DIR/loki"
 mkdir -p "$BPP_CONFIGS_DIR/grafana/provisioning/datasources"

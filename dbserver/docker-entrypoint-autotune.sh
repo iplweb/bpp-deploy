@@ -25,8 +25,10 @@ grep -qxF "include_if_exists = '/postgresql_optimized.conf'" "$conf" \
   || echo "include_if_exists = '/postgresql_optimized.conf'" >> "$conf"
 
 # Wygeneruj /postgresql_optimized.conf. Dwa tryby:
-#  1. Sa zmienne POSTGRESQL_CONF_<nazwa>=<wartosc> (.env, `make db-autotune` na
-#     hoscie): przepisujemy je 1:1, bez liczenia i wykrywania (conf-z-env.sh).
+#  1. Sa ustawienia POSTGRESQL_CONF_<nazwa>=<wartosc> — plik
+#     /bpp-postgresql/autotune.env (`make db-autotune` na hoscie) i/lub
+#     nadpisania z .env (wygrywaja): przepisujemy je 1:1, bez liczenia
+#     i wykrywania (conf-z-env.sh).
 #  2. Brak (instalacje sprzed make db-autotune): autotune.sh liczy z cgroup
 #     kontenera — dokladnie jak dotad.
 # BPP_AUTOTUNE_IGNORE_CONF=1 wymusza tryb 2 (shadow-baza test-upgrade ma inny
@@ -39,7 +41,7 @@ if [ "${BPP_AUTOTUNE_IGNORE_CONF:-}" != "1" ] && [ -f "$CONF_Z_ENV" ]; then
 fi
 if [ "$conf_rc" -eq 0 ]; then
   mv /postgresql_optimized.conf.tmp /postgresql_optimized.conf
-  echo "autotune: ustawienia z POSTGRESQL_CONF_* w .env ($(grep -c ' = ' /postgresql_optimized.conf) parametrow) — autotune w kontenerze pominiety" >&2
+  echo "autotune: ustawienia z make db-autotune / POSTGRESQL_CONF_* ($(grep -c ' = ' /postgresql_optimized.conf) parametrow) — autotune w kontenerze pominiety" >&2
 else
   rm -f /postgresql_optimized.conf.tmp
   if [ "$conf_rc" -ne 3 ]; then
