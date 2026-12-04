@@ -14,6 +14,7 @@
 # Budzet liczy wszystkie ogniwa z jednego zrodla:
 #
 #   max_connections = autotune(RAM bazy)            (dbserver/autotune.sh)
+#                     (albo POSTGRESQL_CONF_max_connections z .env — make db-autotune)
 #   rezerwa         = max(40, 20 + 3/4 x rdzenie)   (jak pgbouncer/entrypoint.sh)
 #   pula            = min(PGBOUNCER_POOL_SIZE|80, max(10, max_connections - rezerwa))
 #   nginx naraz     = min(BPP_NGINX_GLOBAL_CONN|60, pula)
@@ -140,6 +141,15 @@ fi
 
 MAXC=""
 [ -n "$RAM_MB" ] && [ "$RAM_MB" -gt 0 ] && MAXC="$(maxc_z_ram "$RAM_MB")"
+# Baza w Dockerze strojona z hosta (make db-autotune) albo recznie: kontener
+# dostaje max_connections wprost z POSTGRESQL_CONF_max_connections.
+if [ "$EXTERNAL" -eq 0 ]; then
+    _jawne="$(liczba "$(get POSTGRESQL_CONF_max_connections)")"
+    if [ -n "$_jawne" ] && [ "$_jawne" -gt 0 ]; then
+        MAXC="$_jawne"
+        RAM_ZRODLO="${RAM_ZRODLO:-?}; max_connections z POSTGRESQL_CONF_max_connections"
+    fi
+fi
 
 # --- rezerwa, pula, nginx --------------------------------------------------------
 RDZENIE="$(liczba "${BPP_BUDGET_NPROC:-}")"

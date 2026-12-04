@@ -84,14 +84,15 @@ Razem ≈ **4,3 GB**. Capy te są odejmowane od budżetu, a reszta trafia do us�
 `shared_buffers` i cache stron). `appserver` ma najwyższy floor — gunicorn akumuluje
 pamięć (stąd nocny restart `kill 1`).
 
-!!! info "DBSERVER_MEM_LIMIT steruje strojeniem Postgresa (autotune)"
-    `dbserver` to stockowy obraz `postgres` z bind-mountowanym skryptem
-    `dbserver/autotune.sh`, który przy starcie **czyta limit pamięci cgroup**
-    (`DBSERVER_MEM_LIMIT`) i generuje `/postgresql_optimized.conf` z `shared_buffers`,
-    `effective_cache_size`, `work_mem`, WAL itd. dobranymi do **~95%** tego limitu. Czyli
-    `make configure-resources` nie tylko ogranicza kontener — pośrednio stroi też samego
-    Postgresa. Nie trzeba ręcznie edytować `postgresql.conf`. Szczegóły:
-    [PostgreSQL](postgresql.md). `workerserver` przejął wagę dwóch poprzednich
+!!! info "DBSERVER_MEM_LIMIT / DBSERVER_CPU_LIMIT sterują strojeniem Postgresa"
+    `make db-autotune` liczy `shared_buffers`, `effective_cache_size`, `work_mem`,
+    `max_connections`, WAL i równoległość z **~95%** `DBSERVER_MEM_LIMIT` i z
+    `DBSERVER_CPU_LIMIT`, mierzy dysk i zapisuje wynik w `.env` (`POSTGRESQL_CONF_*`).
+    **Po zmianie limitów** (`make configure-resources`) przelicz:
+    `make stop && make db-autotune && make up` — `make up` przypomni o tym ostrzeżeniem.
+    Instalacje bez `make db-autotune` stroją się jak dotąd przy starcie kontenera, z limitu
+    pamięci cgroup. Nie trzeba ręcznie edytować `postgresql.conf`. Szczegóły:
+    [PostgreSQL](postgresql.md#db-autotune). `workerserver` przejął wagę dwóch poprzednich
 workerów (20% + 15% = 35%) — patrz [Concurrency Celery](#concurrency-celery) niżej,
 bo jego realny apetyt na RAM zależy od liczby procesów-dzieci prefork.
 

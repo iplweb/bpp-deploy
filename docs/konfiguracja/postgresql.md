@@ -17,9 +17,10 @@ instalacje dostają domyślnie **`18.4`** (najnowsza wersja z gałęzi 18).
 > jest on **wycofany**, a jego jedynym dodatkiem ponad stockowego postgresa był *autotune*.
 > Teraz montujemy dwa skrypty autotune (`dbserver/autotune.sh`,
 > `dbserver/docker-entrypoint-autotune.sh` — wersjonowane w repo, bind-mount read-only) na
-> obraz oficjalny. Wrapper inicjuje bazę, generuje `/postgresql_optimized.conf` dopasowany
-> do limitu pamięci kontenera (`DBSERVER_MEM_LIMIT`, ~95%) i startuje normalnie. Bez buildu,
-> bez `python3`. Szczegóły strojenia: [Limity zasobów](limity-zasobow.md).
+> obraz oficjalny. Wrapper inicjuje bazę, generuje `/postgresql_optimized.conf` i startuje
+> normalnie. Bez buildu, bez `python3`. Skąd biorą się wartości — z `.env` (`make db-autotune`)
+> albo, na instalacjach bez tego kroku, liczone w kontenerze z limitu pamięci: patrz
+> [Strojenie: `make db-autotune`](#db-autotune).
 
 `DJANGO_BPP_POSTGRESQL_VERSION_MAJOR` (auto-derived z `_VERSION`) trzyma sam major.
 W trybie external napędza tag sentinela (`postgres:<major>-alpine`); w trybie
@@ -70,6 +71,124 @@ healthcheck:
 Podwojone `$$` jest [obowiązkowe](../rozwoj/pulapki-wdrozenia.md) — Compose
 interpolowałby `$POSTGRES_USER` po swojej stronie i do kontenera trafiłby pusty
 łańcuch.
+
+## Strojenie: `make db-autotune` {#db-autotune}
+
+Ustawienia PostgreSQL (`shared_buffers`, `max_connections`, `work_mem`, WAL,
+równoległość, **parametry dysku**) liczy **host**, a kontener tylko je przepisuje.
+
+```bash
+make stop             # pomiar dysku przy zatrzymanym stacku
+make db-autotune      # liczy i zapisuje blok POSTGRESQL_CONF_* w .env
+make up               # dbserver startuje z nowymi ustawieniami
+```
+
+**Skąd wartości:**
+
+- **pamięć / WAL / równoległość** — te same wzory co dotąd (`dbserver/autotune.sh`,
+  pgtune), ale z RAM-u i rdzeni **przydzielonych bazie**: `DBSERVER_MEM_LIMIT` ×
+  `POSTGRESQL_RAM_PERCENT` (0,95) i `DBSERVER_CPU_LIMIT` zaokrąglone w górę (np.
+  `1.5` → 2 rdzenie), nie z całego hosta. Brak zmiennej w `.env` = domyślne z
+  compose (`2g`, `2.0`). Dopiero gdy limitu nie da się odczytać, skrypt liczy od
+  RAM-u/rdzeni hosta — i mówi to głośno. `POSTGRESQL_RAM_THIS_MUCH_GB` (w MB, sic)
+  i `POSTGRESQL_NPROC` nadal wygrywają, jeśli są ustawione.
+- **dysk** — pomiar na systemie plików, na którym leży wolumen danych PostgreSQL
+  (źródło mountu `/var/lib/postgresql/data` kontenera `dbserver`; świeża instalacja:
+  katalog Dockera). `fio`: losowy odczyt bloków 8 kB, kolejka 1, `O_DIRECT` (z pominięciem
+  cache stron), plik 256 MB, 5 s. Średnia latencja wyznacza klasę:
+
+| Klasa | Latencja | `random_page_cost` | `effective_io_concurrency` | `maintenance_io_concurrency` | Typowo |
+|---|---|---|---|---|---|
+| szybki | < 0,5 ms | 1.1 | 200 | 100 | SSD, NVMe |
+| średni | 0,5–2 ms | 1.5 | 32 | 16 | dysk sieciowy (Ceph, SAN, chmura), wolny SSD |
+| wolny | ≥ 2 ms | 4.0 | 2 | 10 | dysk talerzowy (HDD) |
+
+Po co: domyślne `random_page_cost = 4.0` zakłada dysk talerzowy i na SSD zniechęca
+planera do indeksów. Typ dysku z `/sys/block/*/queue/rotational` (z rozwinięciem LVM,
+`dm-crypt`, RAID `md`) jest wypisywany tylko informacyjnie — maszyny wirtualne często
+zgłaszają `rotational=1` dla dysku na SSD, dlatego decyduje pomiar.
+
+**`fio`** — gdy go nie ma, skrypt go instaluje (`apt-get`, `dnf` albo `zypper`; przez
+`sudo`, jeśli nie jesteś rootem) i wypisuje, co robi. Gdy instalacja się nie uda (brak
+`sudo`, brak sieci), mierzy metodą zapasową: GNU `dd` z `iflag=direct` w pętli, minus
+koszt uruchamiania `dd` — z ostrzeżeniem, że wynik jest mniej wiarygodny (odróżnia HDD,
+dysk sieciowy i SSD, ale nie SSD od NVMe). Bez żadnego pomiaru parametry dysku zostają
+domyślne PostgreSQL, chyba że sysfs jednoznacznie mówi „fizyczny SSD/NVMe" albo „HDD".
+
+Plik testowy powstaje obok danych (w katalogu wolumenu, nie w samym `PGDATA`) i jest
+kasowany po pomiarze. Katalog Dockera bywa niedostępny dla zwykłego użytkownika — wtedy
+skrypt szuka zapisywalnego katalogu **na tym samym systemie plików** (katalog
+konfiguracyjny, backupów, repozytorium, `$HOME`, `/var/tmp`), a w ostateczności używa
+`sudo`. `make db-autotune DIR=/ścieżka` mierzy wskazany katalog.
+
+**Wynik w `.env`** — czytelne zmienne z jednym prefiksem, pod komentarzem z datą
+i danymi wejściowymi:
+
+```bash
+# >>> make db-autotune (2026-12-04 14:03) — ponowne make db-autotune podmienia CALY blok
+# ...
+# RAM bazy: 5836 MB (DBSERVER_MEM_LIMIT=6g x 0.95); rdzenie: 4 (DBSERVER_CPU_LIMIT=3.5)
+# Dysk: /var/lib/docker/volumes/... -> /dev/nvme0n1p2 (ext4), nvme0n1:nvme
+# Pomiar: fio fio-3.41: srednio 0.06 ms, 15682 IOPS -> klasa szybki
+# wejscie: DBSERVER_MEM_LIMIT=6g POSTGRESQL_RAM_PERCENT=0.95 DBSERVER_CPU_LIMIT=3.5
+POSTGRESQL_CONF_shared_buffers=1459MB
+POSTGRESQL_CONF_max_connections=250
+...
+POSTGRESQL_CONF_random_page_cost=1.1
+POSTGRESQL_CONF_effective_io_concurrency=200
+POSTGRESQL_CONF_maintenance_io_concurrency=100
+# <<< make db-autotune
+```
+
+Kontener zamienia każdą zmienną `POSTGRESQL_CONF_<parametr>=<wartość>` na linię
+`<parametr> = '<wartość>'` w `/postgresql_optimized.conf` (`dbserver/conf-z-env.sh`) —
+niczego nie liczy ani nie wykrywa. Dzięki temu możesz:
+
+- **poprawić** wartość w bloku (przetrwa do następnego `make db-autotune`),
+- **dopisać** dowolny inny parametr albo trwale nadpisać wyliczony — **poza blokiem**,
+  np. `POSTGRESQL_CONF_log_min_duration_statement=500`. Parametrów ustawionych poza
+  blokiem `make db-autotune` nie powtarza w bloku (wygrywa Twoja wartość). Gdy dopisujesz
+  parametr, który już jest w bloku, uruchom `make db-autotune` ponownie, żeby zniknął
+  z bloku.
+
+Nazwa parametru: litery, cyfry, `_` i `.`; inne są pomijane z ostrzeżeniem w logu
+`dbserver`. Zmiana `.env` dociera do bazy przy `make up` (Compose odtwarza `dbserver`,
+gdy zmienia się jego środowisko — krótka przerwa w dostępie do bazy).
+
+**Tryb zgodności.** Gdy w `.env` nie ma **żadnej** zmiennej `POSTGRESQL_CONF_*`, kontener
+stroi się jak dotąd — `autotune.sh` z limitu pamięci cgroup, bez pomiaru dysku
+(`random_page_cost` 4.0) — i wypisuje w logu podpowiedź `make db-autotune`. Gdy jest
+choćby jedna, autotune w kontenerze **nie działa wcale**: dopisanie samej
+`POSTGRESQL_CONF_log_min_duration_statement` bez bloku z `make db-autotune` oznacza
+domyślne PostgreSQL (`shared_buffers = 128MB`). `POSTGRESQL_UNSAFE_BUT_FAST`
+(środowiska testowe) `make db-autotune` wlicza do bloku — po wyłączeniu flagi uruchom
+go ponownie.
+
+**Kiedy liczy się samo (`make up`):** tylko gdy w `.env` nie ma jeszcze bloku **i**
+`dbserver` nie działa — czyli przy pierwszym `make up` świeżej instalacji albo po
+`make stop`. Przy działającym `dbserverze` `make up` niczego nie mierzy (wynik byłby
+zakłócony), tylko wypisuje jedną linię z podpowiedzią. Gdy blok już jest, `make up`
+nie mierzy nigdy; jeśli od pomiaru zmieniły się limity bazy (np.
+`make configure-resources` przeliczył `DBSERVER_MEM_LIMIT`), wypisuje ostrzeżenie
+„przelicz: `make stop && make db-autotune && make up`". Bez sudo z hasłem — w `make up`
+instalacja `fio` próbuje tylko `sudo -n`. Pomija się w trybie bazy zewnętrznej, na
+macOS/Windows i przy `BPP_SKIP_DB_AUTOTUNE=1`.
+
+Jawne `make db-autotune` przy działającym `dbserverze` odmawia (`FORCE=1` = mierz mimo to).
+
+**Migracja istniejących instalacji** — na każdym hoście, w oknie serwisowym:
+
+```bash
+git pull
+make stop
+make db-autotune     # sprawdź wypisane wartości i klasę dysku
+make up
+```
+
+Bez tego kroku nic się nie psuje: baza dalej stroi się sama w kontenerze, tylko bez
+parametrów dysku. Różnica po migracji: rdzenie liczone są z `DBSERVER_CPU_LIMIT`, a nie
+ze wszystkich rdzeni hosta, więc `max_worker_processes`/`max_parallel_*` mogą spaść
+(zgodnie z limitem CPU kontenera).
 
 ## Minor upgrade (ten sam major, np. 16.13 → 16.14)
 
@@ -153,13 +272,18 @@ odświeża sentinel (nocny `pg_dump` wykonuje się w nim przez `docker exec`).
 
 ### Autotune dla bazy zewnętrznej {#autotune-external}
 
-Baza w Dockerze stroi się sama przy każdym starcie (`dbserver/autotune.sh` czyta RAM
-i rdzenie kontenera). Zewnętrznego serwera nie widzimy, więc jego parametry podajesz
-sam — dostajesz gotowiec do wklejenia, policzony **tymi samymi wzorami**:
+Bazę w Dockerze stroi [`make db-autotune`](#db-autotune). Zewnętrznego serwera nie
+widzimy, więc jego parametry podajesz sam — dostajesz gotowiec do wklejenia, policzony
+**tymi samymi wzorami**:
 
 ```bash
-make db-autotune-external RAM=16G CPU=8    # RAM i rdzenie SERWERA BAZY, nie tego hosta
+make db-autotune-external RAM=16G CPU=8 DISK=ssd   # parametry SERWERA BAZY, nie tego hosta
 ```
+
+`DISK=` (opcjonalny; `ssd` — także NVMe, `siec`, `hdd`) dokleja `random_page_cost`
+i `effective_`/`maintenance_io_concurrency` według [tej samej tabeli](#db-autotune).
+Dysku obcego serwera stąd nie zmierzymy — wybierz klasę sam (albo zmierz go `fio`
+na tamtym serwerze). Bez `DISK=` tych parametrów w gotowcu nie ma.
 
 Wynik ma trzy części:
 

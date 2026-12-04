@@ -32,7 +32,7 @@ Operator topics and their canonical pages:
 - SSL (manual/Let's Encrypt): `docs/konfiguracja/ssl.md`
 - Multi-host: `docs/konfiguracja/multi-host.md`
 - Resource limits: `docs/konfiguracja/limity-zasobow.md`
-- PostgreSQL versions/upgrade: `docs/konfiguracja/postgresql.md`
+- PostgreSQL versions/upgrade, tuning (`make db-autotune`, `POSTGRESQL_CONF_*`): `docs/konfiguracja/postgresql.md`
 - External DB (server prep, roles, ICU, pg_hba, `make db-autotune-external`): `docs/konfiguracja/baza-zewnetrzna.md`
 - pgbouncer (appserver connection pool): `docs/konfiguracja/pgbouncer.md`
 - Make commands: `docs/eksploatacja/komendy.md`
@@ -174,6 +174,10 @@ Four contracts, each fatal if dropped:
 4. **`dbserver` needs a service-level `env_file`** — the `include`-level one is interpolation-only and is NOT injected into the container.
 
 Fresh installs default **`18.4`**; the Compose safety-net stays **`:-16.13`** so an ancient `.env`-less PG16 install isn't handed a PG18 image. The nightly backup's `pg_dump` runs **inside `dbserver`** via `docker exec` (external mode: inside the sentinel), so the client always matches the server — `backup-runner` is a `docker:28-cli` orchestrator with no Postgres image at all. `BPP_BACKUP_PG_IMAGE` is **dead** (2026-09): nothing reads it; tolerated and ignored in old `.env`, no removal migration (the `DJANGO_BPP_ENABLE_HTML2DOCX_IMAGE` pattern — guarded by `test_backup_pg_image_retired`). Major upgrades require dump/restore — use `make upgrade-postgres`, do **not** edit the vars manually. Detail: `docs/konfiguracja/postgresql.md`.
+
+### PostgreSQL tuning — computed on the HOST (`make db-autotune`), container only copies
+
+`scripts/db-autotune.sh` runs `dbserver/autotune.sh` **on the host** with the DB's own limits (`DBSERVER_MEM_LIMIT`×`POSTGRESQL_RAM_PERCENT`, `DBSERVER_CPU_LIMIT` rounded up — not host RAM/CPU) plus an `fio` random-read measurement of the filesystem holding the `postgresql_data` volume, and writes a marked block of `POSTGRESQL_CONF_<param>=<value>` to `.env`. In the container `dbserver/conf-z-env.sh` turns those into `<param> = '<value>'` lines — no computation. **No `POSTGRESQL_CONF_*` at all → old in-container `autotune.sh` path, byte-for-byte unchanged** (the fleet keeps working after `git pull`); one or more present → autotune is skipped entirely. Disk mapping/thresholds: `scripts/lib-db-tune.sh` (shared with `db-autotune-external DISK=`). **Anti-fixes — do NOT:** (1) measure while `dbserver` runs — `make up`'s `db-autotune-auto` measures only when the block is missing **and** dbserver is stopped, otherwise one warning line; never let it slow a routine deploy or prompt (`sudo -n` only); (2) put detection/maths back into the container; (3) copy autotune's formulas into the host script; (4) trust `/sys/block/*/queue/rotational` over the measurement (VMs report 1 for SSD); (5) let the shadow DB (`lib-shadow.sh`) read prod `POSTGRESQL_CONF_*` — it has a smaller memory cap, hence `BPP_AUTOTUNE_IGNORE_CONF=1`. A new start-time file in `dbserver/` must also go to `PLIKI` in `infra-files-hash.sh`. Tests: `test_db_autotune`. Detail: `docs/konfiguracja/postgresql.md#db-autotune`.
 
 ### Image version pinning (`DOCKER_VERSION`) and upgrade rehearsal
 

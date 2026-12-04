@@ -3514,6 +3514,137 @@ test_db_autotune_external() {
         'db-autotune-external.sh "$(or $(RAM),$(BPP_DB_RAM))" "$(or $(CPU),$(BPP_DB_CPUS))"' "$REPO_DIR/mk/database.mk"
 }
 
+# make db-autotune: strojenie liczone na hoscie -> POSTGRESQL_CONF_* w .env,
+# kontener tylko przepisuje (dbserver/conf-z-env.sh). Pomiar dysku zastepuje
+# hook BPP_DB_AUTOTUNE_LAT_US (fio/dd nie biegna w CI), docker - NO_DOCKER/atrapa.
+test_db_autotune() {
+    yellow "=== Test: make db-autotune (POSTGRESQL_CONF_* w .env) + conf-z-env.sh ==="
+    local t out rc env skrypt="$REPO_DIR/scripts/db-autotune.sh" linux=0
+    [ "$(uname -s)" = "Linux" ] && linux=1
+    t=$(mktemp -d)
+    env="$t/cfg/.env"
+    mkdir -p "$t/cfg" "$t/bin" "$t/dysk"
+    _ma() { if grep -qF -- "$2" <<<"$out"; then pass "$1"; else fail "$1 (brak '$2' w: $(tr '\n' ';' <<<"$out" | cut -c1-400))"; fi; }
+    _nie_ma() { if grep -qF -- "$2" <<<"$out"; then fail "$1 (jest '$2')"; else pass "$1"; fi; }
+    _uruchom() {  # [--auto]  — wynik w $out/$rc
+        rc=0
+        out="$(BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV="$t/repo.env" BPP_DB_AUTOTUNE_NO_DOCKER="${NODOCKER-1}" \
+            BPP_DB_AUTOTUNE_LAT_US="${LAT-100}" DIR="$t/dysk" PATH="$t/bin:$PATH" \
+            bash "$skrypt" "$@" </dev/null 2>&1)" || rc=$?
+    }
+    : > "$t/repo.env"
+
+    # --- conf-z-env.sh: przepisanie 1:1, apostrofy, puste pominiete, brak -> 3
+    out="$(env -i PATH="$PATH" POSTGRESQL_CONF_shared_buffers=4GB "POSTGRESQL_CONF_x=a'b" \
+        POSTGRESQL_CONF_puste= sh "$REPO_DIR/dbserver/conf-z-env.sh")"
+    _ma "conf-z-env: wartosc w apostrofach" "shared_buffers = '4GB'"
+    _ma "conf-z-env: apostrof podwojony"    "x = 'a''b'"
+    _nie_ma "conf-z-env: pusta wartosc pominieta" "puste"
+    rc=0; env -i PATH="$PATH" sh "$REPO_DIR/dbserver/conf-z-env.sh" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 3 ]; then pass "conf-z-env: bez zmiennych kod 3 (autotune w kontenerze)"; else fail "conf-z-env: bez zmiennych kod $rc"; fi
+    assert_file_contains "entrypoint: conf-z-env przed autotune.sh" 'CONF_Z_ENV' "$REPO_DIR/dbserver/docker-entrypoint-autotune.sh"
+    assert_file_contains "compose: conf-z-env.sh zamontowany" 'dbserver/conf-z-env.sh:/conf-z-env.sh:ro' "$REPO_DIR/docker-compose.database.yml"
+    assert_file_contains "shadow-baza ignoruje POSTGRESQL_CONF_* (inny limit RAM)" 'BPP_AUTOTUNE_IGNORE_CONF=1' "$REPO_DIR/scripts/lib-shadow.sh"
+    assert_file_contains "make up: krok db-autotune-auto" '^up: .*ensure-config-files db-autotune-auto' "$REPO_DIR/mk/deployment.mk"
+    if sh "$REPO_DIR/dbserver/autotune.sh" --test 2>/dev/null; then pass "autotune.sh --test bez zmian"; else fail "autotune.sh --test"; fi
+
+    # --- jawne make db-autotune: limity bazy z .env, nie RAM hosta
+    printf 'A=1\nDBSERVER_MEM_LIMIT=4g\nDBSERVER_CPU_LIMIT=1.5\nPOSTGRESQL_CONF_work_mem=8MB\nZ=2\n' > "$env"
+    chmod 600 "$env"
+    _uruchom
+    if [ "$rc" -eq 0 ]; then pass "db-autotune: exit 0"; else fail "db-autotune: exit $rc: $out"; fi
+    out="$(cat "$env")"
+    # 4g x 0.95 = 3891 MB -> shared_buffers 25% = 996096 kB
+    _ma "RAM z DBSERVER_MEM_LIMIT x 0.95"           "POSTGRESQL_CONF_shared_buffers=996096kB"
+    _ma "rdzenie z DBSERVER_CPU_LIMIT (1.5 -> 2)"   "POSTGRESQL_CONF_max_worker_processes=2"
+    _ma "wejscie zapisane w komentarzu"             "# wejscie: DBSERVER_MEM_LIMIT=4g POSTGRESQL_RAM_PERCENT=0.95 DBSERVER_CPU_LIMIT=1.5"
+    if [ "$(grep -c '^POSTGRESQL_CONF_work_mem=' "$env")" -eq 1 ]; then
+        pass "work_mem operatora (poza blokiem) nie dublowany"
+    else
+        fail "work_mem zdublowany: $(grep '^POSTGRESQL_CONF_work_mem=' "$env" | tr '\n' ';')"
+    fi
+    _ma "inne zmienne nietkniete"                   "Z=2"
+    if [ "$linux" -eq 1 ]; then
+        _ma "dysk 0,1 ms -> random_page_cost 1.1"   "POSTGRESQL_CONF_random_page_cost=1.1"
+        _ma "dysk 0,1 ms -> effective_io_concurrency 200" "POSTGRESQL_CONF_effective_io_concurrency=200"
+    fi
+    # shellcheck disable=SC2012  # ls celowo: stat nie jest przenosny
+    if [ "$(uname -s)" = "Linux" ] && [ "$(ls -l "$env" | cut -c1-10)" != "-rw-------" ]; then
+        fail "tryb .env: $(ls -l "$env")"
+    else
+        pass "tryb .env zachowany (0600)"
+    fi
+
+    # ponowne uruchomienie podmienia blok, nie dokleja drugiego
+    LAT=5000 _uruchom
+    out="$(cat "$env")"
+    if [ "$(grep -c '^# >>> make db-autotune' "$env")" -eq 1 ] && [ "$(grep -c '^POSTGRESQL_CONF_shared_buffers=' "$env")" -eq 1 ]; then
+        pass "ponowne db-autotune: jeden blok"
+    else
+        fail "ponowne db-autotune: zdublowany blok: $out"
+    fi
+    if [ "$linux" -eq 1 ]; then
+        _ma "dysk 5 ms (HDD) -> random_page_cost 4.0" "POSTGRESQL_CONF_random_page_cost=4.0"
+    fi
+
+    # --- --auto, blok jest: nic nie mierzy; zmiana limitu -> tylko ostrzezenie
+    sed 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env" > "$t/przed"; cp "$t/przed" "$env"
+    _uruchom --auto
+    if [ "$rc" -eq 0 ] && grep -q 'make db-autotune' <<<"$out" && cmp -s "$env" "$t/przed"; then
+        pass "--auto: zmieniony DBSERVER_MEM_LIMIT -> ostrzezenie, .env bez zmian"
+    else
+        fail "--auto przy zmianie limitu: rc=$rc out=$out"
+    fi
+
+    # --- --auto, brak bloku, dbserver DZIALA (atrapa dockera) -> bez pomiaru
+    printf 'A=1\nDBSERVER_MEM_LIMIT=2g\n' > "$env"; cp "$env" "$t/przed"
+    printf '#!/bin/sh\necho abc123\n' > "$t/bin/docker"
+    chmod +x "$t/bin/docker"
+    if [ "$linux" -eq 1 ]; then
+        NODOCKER=0 _uruchom --auto
+        if [ "$rc" -eq 0 ] && grep -q 'dbserver dziala' <<<"$out" && cmp -s "$env" "$t/przed"; then
+            pass "--auto: dbserver dziala -> ostrzezenie, bez pomiaru"
+        else
+            fail "--auto przy dzialajacym dbserverze: rc=$rc out=$out"
+        fi
+    fi
+    # jawne przy dzialajacym dbserverze: odmowa
+    NODOCKER=0 _uruchom
+    if [ "$rc" -eq 1 ] && cmp -s "$env" "$t/przed"; then pass "jawne przy dzialajacym dbserverze: odmowa"; else fail "jawne przy dzialajacym: rc=$rc"; fi
+    rm -f "$t/bin/docker"
+
+    # --- --auto, brak bloku, stack zatrzymany -> pierwsze strojenie (Linux)
+    if [ "$linux" -eq 1 ]; then
+        _uruchom --auto
+        if [ "$rc" -eq 0 ] && grep -q '^POSTGRESQL_CONF_shared_buffers=' "$env"; then
+            pass "--auto: stack zatrzymany, brak bloku -> strojenie zapisane"
+        else
+            fail "--auto przy zatrzymanym stacku: rc=$rc out=$out"
+        fi
+    fi
+
+    # --- baza zewnetrzna: --auto cicho, jawne odsyla do db-autotune-external
+    printf 'A=1\n' > "$env"; cp "$env" "$t/przed"
+    echo 'BPP_DATABASE_COMPOSE=docker-compose.database.external.yml' > "$t/repo.env"
+    _uruchom --auto
+    if [ "$rc" -eq 0 ] && cmp -s "$env" "$t/przed"; then pass "--auto: baza zewnetrzna -> nic"; else fail "--auto external: rc=$rc"; fi
+    _uruchom
+    if [ "$rc" -eq 1 ] && grep -q 'db-autotune-external' <<<"$out"; then pass "jawne external: odsyla do db-autotune-external"; else fail "jawne external: rc=$rc out=$out"; fi
+
+    # --- db-autotune-external DISK=
+    out="$(BPP_AUTOTUNE_LIVE=0 bash "$REPO_DIR/scripts/db-autotune-external.sh" 16G 8 ssd </dev/null 2>&1)" || true
+    _ma "external DISK=ssd -> random_page_cost 1.1" "random_page_cost = 1.1"
+    _ma "external DISK=ssd -> ALTER SYSTEM" "ALTER SYSTEM SET effective_io_concurrency = '200';"
+    rc=0; BPP_AUTOTUNE_LIVE=0 bash "$REPO_DIR/scripts/db-autotune-external.sh" 16G 8 dyskietka </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 2 ]; then pass "external: zly DISK -> exit 2"; else fail "external: zly DISK -> exit $rc"; fi
+
+    # --- db-budget: max_connections z POSTGRESQL_CONF_max_connections
+    printf 'DBSERVER_MEM_LIMIT=8g\nPOSTGRESQL_CONF_max_connections=60\n' > "$env"
+    out="$(BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
+    _ma "db-budget: max_connections z POSTGRESQL_CONF_*" "max_connections (autotune) 60"
+    rm -rf "$t"
+}
+
 test_db_password_not_in_argv() {
     yellow "=== Test: haslo do bazy nie trafia do argv na hoscie (widoczne w ps) ==="
     # Symptom: w trakcie `make db-backup` kazdy lokalny uzytkownik widzial w `ps`
@@ -3952,7 +4083,7 @@ test_up_stops_consumers_first() {
         MOCK_SERVICES="dbserver redis pgbouncer appserver webserver workerserver" \
         BPP_SKIP_HEALTH_GATE=1 BPP_NO_CONFIG_PROMPT=1 \
         make -C "$REPO_COPY" -o validate-env-quotes -o ask-missing-config \
-            -o ensure-config-files -o update-configs ${override:+"$override"} up > "$WORK_DIR/up.out" 2>&1 || up_rc=$?
+            -o ensure-config-files -o db-autotune-auto -o update-configs ${override:+"$override"} up > "$WORK_DIR/up.out" 2>&1 || up_rc=$?
 
     local stop_ln up_ln
     stop_ln="$(grep -n "^compose stop " "$MOCK_LOG" | head -1 | cut -d: -f1 || true)"
@@ -3991,7 +4122,7 @@ test_up_stops_consumers_first() {
     PATH="$WORK_DIR/bin:$PATH" MOCK_IDS="" MOCK_CONFIG_RC=1 \
         BPP_SKIP_HEALTH_GATE=1 BPP_NO_CONFIG_PROMPT=1 \
         make -C "$REPO_COPY" -o validate-env-quotes -o ask-missing-config \
-            -o ensure-config-files -o update-configs ${override:+"$override"} up > "$WORK_DIR/up2.out" 2>&1 || true
+            -o ensure-config-files -o db-autotune-auto -o update-configs ${override:+"$override"} up > "$WORK_DIR/up2.out" 2>&1 || true
     if grep -qxE 'compose up -d --wait --force-recreate --remove-orphans *' "$MOCK_LOG"; then
         pass "make up: blad 'compose config' -> recreate calego stacka (stare zachowanie)"
     else
@@ -4134,7 +4265,7 @@ test_infra_files_hash() {
     fi
 
     local f
-    for f in dbserver/autotune.sh dbserver/docker-entrypoint-autotune.sh pgbouncer/entrypoint.sh; do
+    for f in dbserver/autotune.sh dbserver/docker-entrypoint-autotune.sh dbserver/conf-z-env.sh pgbouncer/entrypoint.sh; do
         echo "# zmiana" >> "$r/$f"
         BPP_CONFIGS_DIR="$t/cfg" bash "$r/scripts/infra-files-hash.sh" --zapisz >/dev/null 2>&1
         h2="$(grep '^BPP_INFRA_FILES_HASH=' "$env" | cut -d= -f2)"
@@ -4229,6 +4360,7 @@ test_backup_runner_mounts_configs
 test_images_archive_wiring
 test_restore_server_wiring
 test_db_autotune_external
+test_db_autotune
 test_db_budget
 test_db_password_not_in_argv
 test_stop_db_consumers

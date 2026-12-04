@@ -41,7 +41,7 @@ pull: validate-env-quotes
 build:
 	docker compose build
 
-up: validate-env-quotes ask-missing-config ensure-config-files update-configs
+up: validate-env-quotes ask-missing-config ensure-config-files db-autotune-auto update-configs
 	@# NAJPIERW konsumenci bazy/redisa (appserver, workery, ...), POTEM up.
 	@# Odtworzenie dbserver/redis/pgbouncer (przy zmianie obrazu/konfiguracji)
 	@# pod dzialajacymi workerami -> seria falszywych bledow polaczen w Sentry.
