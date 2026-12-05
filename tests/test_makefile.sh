@@ -3600,7 +3600,7 @@ test_db_autotune() {
     fi
 
     # --- --auto, plik jest: nic nie mierzy; zmiana limitu -> tylko ostrzezenie
-    sed -i 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env"
+    sed -i.bak 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env"
     cp "$plik" "$t/plik.przed"
     _uruchom --auto
     if [ "$rc" -eq 0 ] && grep -q 'make db-autotune' <<<"$out" && cmp -s "$plik" "$t/plik.przed"; then
@@ -3608,7 +3608,7 @@ test_db_autotune() {
     else
         fail "--auto przy zmianie limitu: rc=$rc out=$out"
     fi
-    sed -i 's/^DBSERVER_MEM_LIMIT=8g/DBSERVER_MEM_LIMIT=4g/' "$env"
+    sed -i.bak 's/^DBSERVER_MEM_LIMIT=8g/DBSERVER_MEM_LIMIT=4g/' "$env"
     _uruchom --auto
     if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "--auto: limity bez zmian -> cisza"; else fail "--auto bez zmian: rc=$rc out=$out"; fi
 
@@ -3623,7 +3623,8 @@ test_db_autotune() {
         fail "migracja: rc=$rc out=$out env=$(tr '\n' ';' < "$env") plik=$(tr '\n' ';' < "$plik" 2>/dev/null)"
     fi
     # shellcheck disable=SC2012  # ls celowo
-    if [ "$(ls -l "$env" | cut -c1-10)" = "-rw-------" ]; then pass "migracja: tryb .env zachowany (0600)"; else fail "tryb .env po migracji: $(ls -l "$env")"; fi
+    if _no_posix_modes; then skip "migracja: tryb .env zachowany (Windows/NTFS: brak praw POSIX)"
+    elif [ "$(ls -l "$env" | cut -c1-10)" = "-rw-------" ]; then pass "migracja: tryb .env zachowany (0600)"; else fail "tryb .env po migracji: $(ls -l "$env")"; fi
 
     # --- --auto, brak pliku, dbserver DZIALA (atrapa dockera) -> bez pomiaru
     rm -f "$plik"
