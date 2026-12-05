@@ -79,7 +79,7 @@ równoległość, **parametry dysku**) liczy **host**, a kontener tylko je przep
 
 ```bash
 make stop             # pomiar dysku przy zatrzymanym stacku
-make db-autotune      # liczy i zapisuje blok POSTGRESQL_CONF_* w .env
+make db-autotune      # liczy i zapisuje $BPP_CONFIGS_DIR/postgresql/autotune.env
 make up               # dbserver startuje z nowymi ustawieniami
 ```
 
@@ -121,12 +121,14 @@ skrypt szuka zapisywalnego katalogu **na tym samym systemie plików** (katalog
 konfiguracyjny, backupów, repozytorium, `$HOME`, `/var/tmp`), a w ostateczności używa
 `sudo`. `make db-autotune DIR=/ścieżka` mierzy wskazany katalog.
 
-**Wynik w `.env`** — czytelne zmienne z jednym prefiksem, pod komentarzem z datą
-i danymi wejściowymi:
+**Wynik: `$BPP_CONFIGS_DIR/postgresql/autotune.env`** — osobny plik, który należy
+w całości do `make db-autotune`: każde uruchomienie pisze go **od nowa** (tryb 0644,
+nie ma w nim sekretów). Czytelne zmienne z jednym prefiksem, pod komentarzem z datą,
+danymi wejściowymi i wynikiem pomiaru:
 
 ```bash
-# >>> make db-autotune (2026-12-04 14:03) — ponowne make db-autotune podmienia CALY blok
-# ...
+# Wygenerowane przez make db-autotune (2026-12-04 14:03) — plik jest
+# w CALOSCI nadpisywany przy kazdym uruchomieniu. ...
 # RAM bazy: 5836 MB (DBSERVER_MEM_LIMIT=6g x 0.95); rdzenie: 4 (DBSERVER_CPU_LIMIT=3.5)
 # Dysk: /var/lib/docker/volumes/... -> /dev/nvme0n1p2 (ext4), nvme0n1:nvme
 # Pomiar: fio fio-3.41: srednio 0.06 ms, 15682 IOPS -> klasa szybki
@@ -137,37 +139,47 @@ POSTGRESQL_CONF_max_connections=250
 POSTGRESQL_CONF_random_page_cost=1.1
 POSTGRESQL_CONF_effective_io_concurrency=200
 POSTGRESQL_CONF_maintenance_io_concurrency=100
-# <<< make db-autotune
 ```
 
-Kontener zamienia każdą zmienną `POSTGRESQL_CONF_<parametr>=<wartość>` na linię
-`<parametr> = '<wartość>'` w `/postgresql_optimized.conf` (`dbserver/conf-z-env.sh`) —
-niczego nie liczy ani nie wykrywa. Dzięki temu możesz:
+`dbserver` montuje katalog `postgresql/` tylko do odczytu, a `dbserver/conf-z-env.sh`
+zamienia każdą linię `POSTGRESQL_CONF_<parametr>=<wartość>` na
+`<parametr> = '<wartość>'` w `/postgresql_optimized.conf` — niczego nie liczy ani nie
+wykrywa.
 
-- **poprawić** wartość w bloku (przetrwa do następnego `make db-autotune`),
-- **dopisać** dowolny inny parametr albo trwale nadpisać wyliczony — **poza blokiem**,
-  np. `POSTGRESQL_CONF_log_min_duration_statement=500`. Parametrów ustawionych poza
-  blokiem `make db-autotune` nie powtarza w bloku (wygrywa Twoja wartość). Gdy dopisujesz
-  parametr, który już jest w bloku, uruchom `make db-autotune` ponownie, żeby zniknął
-  z bloku.
+**Własne wartości — w `.env`, nie w `autotune.env`.** Reguła jest jedna:
+`POSTGRESQL_CONF_<parametr>=<wartość>` w `$BPP_CONFIGS_DIR/.env` **wygrywa** z plikiem.
+Tak dopiszesz dowolny inny parametr (np. `POSTGRESQL_CONF_log_min_duration_statement=500`)
+albo trwale nadpiszesz wyliczony (`POSTGRESQL_CONF_work_mem=16MB`). Pusta wartość
+(`POSTGRESQL_CONF_work_mem=`) wyrzuca parametr z pliku — zostaje domyślny PostgreSQL.
+Ręczne poprawki w `autotune.env` zniknęłyby przy następnym `make db-autotune`.
+`make db-autotune` wypisuje, które parametry są nadpisane w `.env`.
 
 Nazwa parametru: litery, cyfry, `_` i `.`; inne są pomijane z ostrzeżeniem w logu
-`dbserver`. Zmiana `.env` dociera do bazy przy `make up` (Compose odtwarza `dbserver`,
-gdy zmienia się jego środowisko — krótka przerwa w dostępie do bazy).
+`dbserver`. Zmiana pliku albo `.env` dociera do bazy przy `make up` — Compose odtwarza
+`dbserver` (krótka przerwa w dostępie do bazy): przy `.env` dlatego, że zmienia się
+środowisko kontenera, przy `autotune.env` — bo plik jest wliczany do sumy plików
+startowych (`scripts/infra-files-hash.sh`, label usługi).
 
-**Tryb zgodności.** Gdy w `.env` nie ma **żadnej** zmiennej `POSTGRESQL_CONF_*`, kontener
-stroi się jak dotąd — `autotune.sh` z limitu pamięci cgroup, bez pomiaru dysku
-(`random_page_cost` 4.0) — i wypisuje w logu podpowiedź `make db-autotune`. Gdy jest
-choćby jedna, autotune w kontenerze **nie działa wcale**: dopisanie samej
-`POSTGRESQL_CONF_log_min_duration_statement` bez bloku z `make db-autotune` oznacza
+??? note "Dlaczego katalog, a nie `env_file`"
+    Brakujący plik z `env_file` (składnia krótka) wywraca **każde** polecenie
+    `docker compose` — także `config` i `pull` — a opcjonalny `env_file` (`required: false`)
+    jest dopiero od Compose 2.24, podczas gdy repo wymaga 2.20. Brakujący katalog do
+    bind-mountu Docker po prostu zakłada; `make up` (`ensure-config-files`) robi to
+    wcześniej sam, żeby katalog nie należał do roota.
+
+**Tryb zgodności.** Gdy nie ma ani pliku, ani **żadnej** zmiennej `POSTGRESQL_CONF_*`
+w `.env`, kontener stroi się jak dotąd — `autotune.sh` z limitu pamięci cgroup, bez
+pomiaru dysku (`random_page_cost` 4.0) — i wypisuje w logu podpowiedź `make db-autotune`.
+Gdy jest choćby jedno ustawienie, autotune w kontenerze **nie działa wcale**: samo
+`POSTGRESQL_CONF_log_min_duration_statement` w `.env` bez `autotune.env` oznacza
 domyślne PostgreSQL (`shared_buffers = 128MB`). `POSTGRESQL_UNSAFE_BUT_FAST`
-(środowiska testowe) `make db-autotune` wlicza do bloku — po wyłączeniu flagi uruchom
+(środowiska testowe) `make db-autotune` wlicza do pliku — po wyłączeniu flagi uruchom
 go ponownie.
 
-**Kiedy liczy się samo (`make up`):** tylko gdy w `.env` nie ma jeszcze bloku **i**
+**Kiedy liczy się samo (`make up`):** tylko gdy nie ma jeszcze `autotune.env` **i**
 `dbserver` nie działa — czyli przy pierwszym `make up` świeżej instalacji albo po
 `make stop`. Przy działającym `dbserverze` `make up` niczego nie mierzy (wynik byłby
-zakłócony), tylko wypisuje jedną linię z podpowiedzią. Gdy blok już jest, `make up`
+zakłócony), tylko wypisuje jedną linię z podpowiedzią. Gdy plik już jest, `make up`
 nie mierzy nigdy; jeśli od pomiaru zmieniły się limity bazy (np.
 `make configure-resources` przeliczył `DBSERVER_MEM_LIMIT`), wypisuje ostrzeżenie
 „przelicz: `make stop && make db-autotune && make up`". Bez sudo z hasłem — w `make up`
@@ -189,6 +201,11 @@ Bez tego kroku nic się nie psuje: baza dalej stroi się sama w kontenerze, tylk
 parametrów dysku. Różnica po migracji: rdzenie liczone są z `DBSERVER_CPU_LIMIT`, a nie
 ze wszystkich rdzeni hosta, więc `max_worker_processes`/`max_parallel_*` mogą spaść
 (zgodnie z limitem CPU kontenera).
+
+Hosty, na których działała wczesna wersja tej funkcji (blok
+`# >>> make db-autotune … # <<< make db-autotune` w `.env`), migrują się same: najbliższe
+`make up` albo `make db-autotune` przenosi blok do `postgresql/autotune.env` i usuwa go
+z `.env` (wypisuje to).
 
 ## Minor upgrade (ten sam major, np. 16.13 → 16.14)
 

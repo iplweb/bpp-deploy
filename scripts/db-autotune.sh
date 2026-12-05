@@ -2,7 +2,7 @@
 # ============================================================================
 # db-autotune.sh — strojenie PostgreSQL (baza w Dockerze) liczone NA HOSCIE
 # ============================================================================
-#   make db-autotune            # policz i zapisz do $BPP_CONFIGS_DIR/.env
+#   make db-autotune            # policz i zapisz $BPP_CONFIGS_DIR/postgresql/autotune.env
 #   make db-autotune DIR=/sciezka   # zmierz dysk w podanym katalogu
 #   make db-autotune FORCE=1    # takze przy dzialajacym dbserverze (pomiar zaklocony)
 #   bash scripts/db-autotune.sh --auto   # krok `make up` (patrz nizej)
@@ -17,21 +17,30 @@
 #     odczyt 8 kB, kolejka 1, O_DIRECT (z pominieciem cache stron), ~5 s.
 #     Mapowanie latencja -> klasa -> parametry: scripts/lib-db-tune.sh.
 #
-# Wynik: blok POSTGRESQL_CONF_<parametr>=<wartosc> w .env, miedzy znacznikami
-# "# >>> make db-autotune" / "# <<< make db-autotune". Ponowne uruchomienie
-# podmienia tylko ten blok. Kontener (dbserver/conf-z-env.sh) przepisuje te
-# zmienne 1:1 do postgresql.conf — niczego juz nie liczy. Parametry, ktore
-# operator ustawil POZA blokiem, sa pomijane (wygrywa operator).
+# Wynik: $BPP_CONFIGS_DIR/postgresql/autotune.env — linie
+# POSTGRESQL_CONF_<parametr>=<wartosc> pod komentarzem (data, dane wejsciowe,
+# pomiar). Plik nalezy w CALOSCI do tego skryptu: kazde uruchomienie pisze go
+# od nowa. NIE jest to env_file — dbserver montuje katalog postgresql/ (:ro),
+# a dbserver/conf-z-env.sh przepisuje plik 1:1 do postgresql.conf. Brakujacy
+# katalog nie psuje `docker compose` (brakujacy env_file by psul, a
+# `required: false` wymaga Compose >= 2.24, repo wymaga 2.20).
+#
+# Nadpisania operatora: POSTGRESQL_CONF_<parametr>=<wartosc> w .env — trafiaja
+# do kontenera przez env_file i WYGRYWAJA z plikiem (pusta wartosc = parametr
+# wyrzucony, czyli domyslne PostgreSQL). Nie edytuj autotune.env recznie.
+#
+# Migracja: blok "# >>> make db-autotune ... # <<< make db-autotune" w .env
+# (wczesna wersja tej galezi) jest przenoszony do autotune.env i usuwany z .env.
 #
 # Kiedy wolno mierzyc: przy ZATRZYMANYM dbserverze. Rownolegle startujace
 # kontenery i ruch na bazie zawyzaja latencje. Jawne `make db-autotune` przy
 # dzialajacym dbserverze odmawia (FORCE=1 = mimo to).
 #
 # --auto (krok `make up`, fail-open — zawsze exit 0):
-#   * blok jest w .env -> nic nie mierzy; ostrzega tylko, gdy od pomiaru
+#   * autotune.env jest -> nic nie mierzy; ostrzega tylko, gdy od pomiaru
 #     zmienily sie limity bazy (DBSERVER_MEM_LIMIT itd.);
-#   * bloku nie ma, dbserver NIE dziala -> liczy i zapisuje (raz na instalacje);
-#   * bloku nie ma, dbserver dziala -> jedna linia ostrzezenia, bez pomiaru
+#   * pliku nie ma, dbserver NIE dziala -> liczy i zapisuje (raz na instalacje);
+#   * pliku nie ma, dbserver dziala -> jedna linia ostrzezenia, bez pomiaru
 #     (kontener zostaje przy autotune.sh z cgroup — jak dotad);
 #   * baza zewnetrzna, nie-Linux, BPP_SKIP_DB_AUTOTUNE=1 -> nic.
 #   Nigdy nie pyta o haslo (sudo -n).
@@ -52,6 +61,8 @@ AUTOTUNE="$REPO_DIR/dbserver/autotune.sh"
 . "$REPO_DIR/scripts/lib-db-tune.sh"
 
 ENV_FILE="${BPP_CONFIGS_DIR:-}/.env"
+TUNE_DIR="${BPP_CONFIGS_DIR:-}/postgresql"
+TUNE_FILE="$TUNE_DIR/autotune.env"
 REPO_ENV="${BPP_REPO_ENV:-$REPO_DIR/.env}"
 FIO="${BPP_DB_AUTOTUNE_FIO:-fio}"
 ZNACZNIK_START="# >>> make db-autotune"
@@ -78,6 +89,28 @@ blad() {
 
 if [ -z "${BPP_CONFIGS_DIR:-}" ] || [ ! -f "$ENV_FILE" ]; then
     blad "brak $ENV_FILE (BPP_CONFIGS_DIR)"
+fi
+
+ma_strojenie() { grep -q '^POSTGRESQL_CONF_' "$TUNE_FILE" 2>/dev/null; }
+
+# --- migracja: blok z .env (wczesna wersja) -> postgresql/autotune.env --------
+if grep -q "^$ZNACZNIK_START" "$ENV_FILE"; then
+    _blok="$(awk -v s="$ZNACZNIK_START" -v k="$ZNACZNIK_KONIEC" '
+        index($0, s) == 1 { w = 1; next } w && $0 == k { w = 0; next } w { print }' "$ENV_FILE")"
+    if ! ma_strojenie && grep -q '^POSTGRESQL_CONF_' <<<"$_blok"; then
+        if ! { mkdir -p "$TUNE_DIR" \
+            && ( umask 022; printf '# Przeniesione z .env (blok make db-autotune) %s\n%s\n' \
+                   "$(date '+%Y-%m-%d %H:%M')" "$_blok" > "$TUNE_FILE" ); }; then
+            blad "nie moge zapisac $TUNE_FILE"
+        fi
+    fi
+    _tmp="$ENV_FILE.db-autotune.$$"
+    ( umask 077
+      awk -v s="$ZNACZNIK_START" -v k="$ZNACZNIK_KONIEC" '
+          index($0, s) == 1 { w = 1; next } w && $0 == k { w = 0; next } !w { print }' "$ENV_FILE" > "$_tmp"
+    ) && cat "$_tmp" > "$ENV_FILE"
+    rm -f "$_tmp"
+    info "db-autotune: blok strojenia przeniesiony z .env do $TUNE_FILE"
 fi
 
 # get VAR [PLIK] — ostatnia wartosc z .env, bez \r i bialych znakow z brzegow
@@ -186,8 +219,8 @@ WEJSCIE_TXT="${WEJSCIE[*]}"
 # --- tryb --auto: czy w ogole cos robic -----------------------------------------
 if [ "$AUTO" -eq 1 ]; then
     [ "${BPP_SKIP_DB_AUTOTUNE:-}" = "1" ] && exit 0
-    if grep -qF "$ZNACZNIK_START" "$ENV_FILE"; then
-        _bylo="$(sed -n 's/^# wejscie: //p' "$ENV_FILE" | tail -1)"
+    if ma_strojenie; then
+        _bylo="$(sed -n 's/^# wejscie: //p' "$TUNE_FILE" | tail -1)"
         if [ -n "$_bylo" ] && [ "$_bylo" != "$WEJSCIE_TXT" ]; then
             uwaga "strojenie PostgreSQL (make db-autotune) liczone dla: $_bylo"
             uwaga "  teraz w .env:                                    $WEJSCIE_TXT"
@@ -198,7 +231,7 @@ if [ "$AUTO" -eq 1 ]; then
     [ "$(uname -s)" = "Linux" ] || exit 0
     dbserver_dziala; _st=$?
     if [ "$_st" -eq 0 ]; then
-        echo "  db-autotune: brak strojenia z hosta w .env, a dbserver dziala — nie mierze dysku (wynik bylby zaklocony)." >&2
+        echo "  db-autotune: brak $TUNE_FILE, a dbserver dziala — nie mierze dysku (wynik bylby zaklocony)." >&2
         echo "               Baza dalej stroi sie sama (autotune.sh). Przy okazji: make stop && make db-autotune && make up" >&2
         exit 0
     elif [ "$_st" -eq 2 ]; then
@@ -519,55 +552,42 @@ if [ -n "$KLASA" ]; then
     LINIE="$(dbtune_merge_lines "$LINIE" "$(dbtune_disk_settings "$KLASA")")"
 fi
 
-# Parametry ustawione przez operatora POZA naszym blokiem — nie dublujemy.
-POZA="$(awk -v s="$ZNACZNIK_START" -v k="$ZNACZNIK_KONIEC" '
-    index($0, s) == 1 { w = 1; next } $0 == k { w = 0; next }
-    !w && /^POSTGRESQL_CONF_[A-Za-z0-9_.]+=/ { sub(/=.*/, ""); sub(/^POSTGRESQL_CONF_/, ""); print }
-' "$ENV_FILE")"
+# Nadpisania operatora w .env (wygrywaja w kontenerze) — tylko do raportu.
+NADPISANE="$(sed -n 's/^POSTGRESQL_CONF_\([A-Za-z0-9_.]*\)=.*/\1/p' "$ENV_FILE" | sort -u | tr '\n' ' ')"
 
-BLOK="$ZNACZNIK_START ($(date '+%Y-%m-%d %H:%M')) — ponowne make db-autotune podmienia CALY blok
-# PostgreSQL czyta te zmienne 1:1 (dbserver/conf-z-env.sh). Wlasne zmiany i inne
-# parametry dopisuj POZA blokiem jako POSTGRESQL_CONF_<parametr>=<wartosc> — wygrywaja.
+TRESC="# Wygenerowane przez make db-autotune ($(date '+%Y-%m-%d %H:%M')) — plik jest
+# w CALOSCI nadpisywany przy kazdym uruchomieniu. Nie edytuj go: wlasne
+# wartosci (i dowolne inne parametry PostgreSQL) wpisuj do $ENV_FILE
+# jako POSTGRESQL_CONF_<parametr>=<wartosc> — tam wygrywaja z tym plikiem.
 # RAM bazy: $RAM_OPIS; rdzenie: $CPU_OPIS
 # Dysk: ${DYSK_OPIS:-nieznany}
 # Pomiar: $DYSK_WYNIK
 # wejscie: $WEJSCIE_TXT"
-POMINIETE=""
 while IFS= read -r l; do
     [ -n "$l" ] || continue
-    k="${l%% = *}"; v="${l#* = }"
-    if grep -qxF "$k" <<<"$POZA"; then
-        POMINIETE="$POMINIETE $k"
-        continue
-    fi
-    BLOK="$BLOK
-POSTGRESQL_CONF_$k=$v"
+    TRESC="$TRESC
+POSTGRESQL_CONF_${l%% = *}=${l#* = }"
 done <<<"$LINIE"
-BLOK="$BLOK
-$ZNACZNIK_KONIEC"
 
-# Zapis: stary blok out, nowy na koniec. `cat >` zostawia tryb i wlasciciela
-# .env; plik tymczasowy tylko dla wlasciciela (umask 077 w podpowloce).
-tmp="$ENV_FILE.db-autotune.$$"
-( umask 077
-  awk -v s="$ZNACZNIK_START" -v k="$ZNACZNIK_KONIEC" '
-      index($0, s) == 1 { w = 1; next }
-      w && $0 == k { w = 0; next }
-      !w { print }' "$ENV_FILE" > "$tmp"
-  # bez pustych linii na koncu, potem jedna pusta przed blokiem
-  printf '%s\n' "$(cat "$tmp")" > "$tmp.2" && mv "$tmp.2" "$tmp"
-  printf '\n%s\n' "$BLOK" >> "$tmp"
-) && cat "$tmp" > "$ENV_FILE"
+# Caly plik od nowa: tmp + mv w tym samym katalogu (atomowo). 0644 — nie ma
+# tu sekretow, a katalog czyta kontener jako bind-mount.
+mkdir -p "$TUNE_DIR" || blad "nie moge utworzyc $TUNE_DIR"
+tmp="$TUNE_FILE.tmp.$$"
+( umask 022; printf '%s\n' "$TRESC" > "$tmp" ) && mv "$tmp" "$TUNE_FILE"
 rc=$?
-rm -f "$tmp" "$tmp.2"
-[ "$rc" -eq 0 ] || blad "nie udalo sie zapisac $ENV_FILE"
+rm -f "$tmp"
+[ "$rc" -eq 0 ] || blad "nie udalo sie zapisac $TUNE_FILE"
+
+# Odtworzenie dbservera po zmianie pliku: scripts/infra-files-hash.sh liczy go
+# do sumy plikow startowych (label uslugi), a `make up` przelicza ja w
+# ensure-config-files — PO kroku db-autotune-auto.
 
 echo
-info "Strojenie PostgreSQL zapisane w $ENV_FILE:"
+info "Strojenie PostgreSQL zapisane w $TUNE_FILE:"
 info "  RAM bazy: $RAM_OPIS; rdzenie: $CPU_OPIS"
 info "  Dysk: $DYSK_WYNIK"
-sed -n "/^$ZNACZNIK_START/,/^$ZNACZNIK_KONIEC/p" "$ENV_FILE" | grep '^POSTGRESQL_CONF_' | sed 's/^/      /'
-[ -n "$POMINIETE" ] && info "  Pominiete (ustawione przez Ciebie poza blokiem):$POMINIETE"
+grep '^POSTGRESQL_CONF_' "$TUNE_FILE" | sed 's/^/      /'
+[ -n "${NADPISANE// /}" ] && info "  Nadpisane w .env (wygrywaja z plikiem): $NADPISANE"
 if [ "$AUTO" -eq 0 ]; then
     echo
     info "Zastosuj: make up   (dbserver zostanie odtworzony — krotka przerwa w dostepie do bazy)"

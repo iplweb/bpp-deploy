@@ -88,7 +88,7 @@ Skąd RAM bazy:
 
 | Tryb bazy | Źródło |
 |---|---|
-| w Dockerze | `DBSERVER_MEM_LIMIT` × `POSTGRESQL_RAM_PERCENT` (0,95) — tak samo jak autotune; gdy w `.env` jest `POSTGRESQL_CONF_max_connections` ([`make db-autotune`](postgresql.md#db-autotune)), budżet bierze `max_connections` wprost z niej |
+| w Dockerze | `DBSERVER_MEM_LIMIT` × `POSTGRESQL_RAM_PERCENT` (0,95) — tak samo jak autotune; gdy jest `POSTGRESQL_CONF_max_connections` (w `.env` albo w `postgresql/autotune.env` z [`make db-autotune`](postgresql.md#db-autotune); `.env` wygrywa), budżet bierze `max_connections` wprost stamtąd |
 | zewnętrzna | **`BPP_DB_RAM`** w `.env` (np. `BPP_DB_RAM=16G`). Bez niej budżetu nie ma — zostają domyślne limity, a pula jest przycinana tylko do `max_connections` odczytanego z bazy |
 
 Zasady:

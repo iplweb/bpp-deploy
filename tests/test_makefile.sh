@@ -3514,15 +3514,17 @@ test_db_autotune_external() {
         'db-autotune-external.sh "$(or $(RAM),$(BPP_DB_RAM))" "$(or $(CPU),$(BPP_DB_CPUS))"' "$REPO_DIR/mk/database.mk"
 }
 
-# make db-autotune: strojenie liczone na hoscie -> POSTGRESQL_CONF_* w .env,
-# kontener tylko przepisuje (dbserver/conf-z-env.sh). Pomiar dysku zastepuje
+# make db-autotune: strojenie liczone na hoscie -> $BPP_CONFIGS_DIR/postgresql/
+# autotune.env (nadpisania: POSTGRESQL_CONF_* w .env), kontener tylko
+# przepisuje (dbserver/conf-z-env.sh). Pomiar dysku zastepuje
 # hook BPP_DB_AUTOTUNE_LAT_US (fio/dd nie biegna w CI), docker - NO_DOCKER/atrapa.
 test_db_autotune() {
-    yellow "=== Test: make db-autotune (POSTGRESQL_CONF_* w .env) + conf-z-env.sh ==="
-    local t out rc env skrypt="$REPO_DIR/scripts/db-autotune.sh" linux=0
+    yellow "=== Test: make db-autotune (postgresql/autotune.env) + conf-z-env.sh ==="
+    local t out rc env plik skrypt="$REPO_DIR/scripts/db-autotune.sh" linux=0
     [ "$(uname -s)" = "Linux" ] && linux=1
     t=$(mktemp -d)
     env="$t/cfg/.env"
+    plik="$t/cfg/postgresql/autotune.env"
     mkdir -p "$t/cfg" "$t/bin" "$t/dysk"
     _ma() { if grep -qF -- "$2" <<<"$out"; then pass "$1"; else fail "$1 (brak '$2' w: $(tr '\n' ';' <<<"$out" | cut -c1-400))"; fi; }
     _nie_ma() { if grep -qF -- "$2" <<<"$out"; then fail "$1 (jest '$2')"; else pass "$1"; fi; }
@@ -3542,67 +3544,95 @@ test_db_autotune() {
     _nie_ma "conf-z-env: pusta wartosc pominieta" "puste"
     rc=0; env -i PATH="$PATH" sh "$REPO_DIR/dbserver/conf-z-env.sh" >/dev/null 2>&1 || rc=$?
     if [ "$rc" -eq 3 ]; then pass "conf-z-env: bez zmiennych kod 3 (autotune w kontenerze)"; else fail "conf-z-env: bez zmiennych kod $rc"; fi
+    # plik z make db-autotune + nadpisania z .env (env wygrywa, puste usuwa)
+    printf '# komentarz\nPOSTGRESQL_CONF_shared_buffers=1GB\r\nPOSTGRESQL_CONF_work_mem=4MB\nPOSTGRESQL_CONF_random_page_cost=1.1\n' > "$t/at.env"
+    out="$(env -i PATH="$PATH" CONF_PLIK="$t/at.env" POSTGRESQL_CONF_shared_buffers=2GB POSTGRESQL_CONF_work_mem= \
+        sh "$REPO_DIR/dbserver/conf-z-env.sh")"
+    _ma "conf-z-env: wartosc z pliku"             "random_page_cost = '1.1'"
+    _ma "conf-z-env: .env wygrywa z plikiem"     "shared_buffers = '2GB'"
+    _nie_ma "conf-z-env: CR z pliku obciety"     "$(printf '\r')"
+    _nie_ma "conf-z-env: pusta w .env usuwa parametr z pliku" "work_mem"
+    _nie_ma "conf-z-env: komentarz pliku pominiety" "komentarz"
     assert_file_contains "entrypoint: conf-z-env przed autotune.sh" 'CONF_Z_ENV' "$REPO_DIR/dbserver/docker-entrypoint-autotune.sh"
     assert_file_contains "compose: conf-z-env.sh zamontowany" 'dbserver/conf-z-env.sh:/conf-z-env.sh:ro' "$REPO_DIR/docker-compose.database.yml"
+    # shellcheck disable=SC2016  # wzorzec doslowny
+    assert_file_contains "compose: katalog postgresql/ zamontowany (nie env_file)" '${BPP_CONFIGS_DIR}/postgresql:/bpp-postgresql:ro' "$REPO_DIR/docker-compose.database.yml"
+    # shellcheck disable=SC2016  # wzorzec doslowny
+    assert_file_contains "ensure-config-files zaklada postgresql/ (nie root przez Dockera)" 'mkdir -p "$BPP_CONFIGS_DIR/postgresql"' "$REPO_DIR/scripts/ensure-config-files.sh"
     assert_file_contains "shadow-baza ignoruje POSTGRESQL_CONF_* (inny limit RAM)" 'BPP_AUTOTUNE_IGNORE_CONF=1' "$REPO_DIR/scripts/lib-shadow.sh"
-    assert_file_contains "make up: krok db-autotune-auto" '^up: .*ensure-config-files db-autotune-auto' "$REPO_DIR/mk/deployment.mk"
+    assert_file_contains "make up: krok db-autotune-auto" '^up: .*db-autotune-auto ensure-config-files' "$REPO_DIR/mk/deployment.mk"
     if sh "$REPO_DIR/dbserver/autotune.sh" --test 2>/dev/null; then pass "autotune.sh --test bez zmian"; else fail "autotune.sh --test"; fi
 
-    # --- jawne make db-autotune: limity bazy z .env, nie RAM hosta
+    # --- jawne make db-autotune: limity bazy z .env, nie RAM hosta; caly plik
     printf 'A=1\nDBSERVER_MEM_LIMIT=4g\nDBSERVER_CPU_LIMIT=1.5\nPOSTGRESQL_CONF_work_mem=8MB\nZ=2\n' > "$env"
-    chmod 600 "$env"
+    chmod 600 "$env"; cp "$env" "$t/przed"
     _uruchom
     if [ "$rc" -eq 0 ]; then pass "db-autotune: exit 0"; else fail "db-autotune: exit $rc: $out"; fi
-    out="$(cat "$env")"
+    _ma "raport: nadpisania z .env wymienione" "Nadpisane w .env (wygrywaja z plikiem): work_mem"
+    if cmp -s "$env" "$t/przed"; then pass ".env nietkniety (strojenie w osobnym pliku)"; else fail ".env zmieniony: $(diff "$t/przed" "$env" | tr '\n' ';')"; fi
+    out="$(cat "$plik" 2>/dev/null)"
     # 4g x 0.95 = 3891 MB -> shared_buffers 25% = 996096 kB
     _ma "RAM z DBSERVER_MEM_LIMIT x 0.95"           "POSTGRESQL_CONF_shared_buffers=996096kB"
     _ma "rdzenie z DBSERVER_CPU_LIMIT (1.5 -> 2)"   "POSTGRESQL_CONF_max_worker_processes=2"
     _ma "wejscie zapisane w komentarzu"             "# wejscie: DBSERVER_MEM_LIMIT=4g POSTGRESQL_RAM_PERCENT=0.95 DBSERVER_CPU_LIMIT=1.5"
-    if [ "$(grep -c '^POSTGRESQL_CONF_work_mem=' "$env")" -eq 1 ]; then
-        pass "work_mem operatora (poza blokiem) nie dublowany"
-    else
-        fail "work_mem zdublowany: $(grep '^POSTGRESQL_CONF_work_mem=' "$env" | tr '\n' ';')"
-    fi
-    _ma "inne zmienne nietkniete"                   "Z=2"
     if [ "$linux" -eq 1 ]; then
         _ma "dysk 0,1 ms -> random_page_cost 1.1"   "POSTGRESQL_CONF_random_page_cost=1.1"
         _ma "dysk 0,1 ms -> effective_io_concurrency 200" "POSTGRESQL_CONF_effective_io_concurrency=200"
     fi
     # shellcheck disable=SC2012  # ls celowo: stat nie jest przenosny
-    if [ "$(uname -s)" = "Linux" ] && [ "$(ls -l "$env" | cut -c1-10)" != "-rw-------" ]; then
-        fail "tryb .env: $(ls -l "$env")"
+    if [ "$(ls -l "$plik" 2>/dev/null | cut -c1-10)" = "-rw-r--r--" ]; then
+        pass "autotune.env w trybie 0644"
     else
-        pass "tryb .env zachowany (0600)"
+        fail "tryb autotune.env: $(ls -l "$plik" 2>&1)"
     fi
 
-    # ponowne uruchomienie podmienia blok, nie dokleja drugiego
+    # ponowne uruchomienie pisze plik od nowa (reczna linia znika)
+    echo 'POSTGRESQL_CONF_reczne=1' >> "$plik"
     LAT=5000 _uruchom
-    out="$(cat "$env")"
-    if [ "$(grep -c '^# >>> make db-autotune' "$env")" -eq 1 ] && [ "$(grep -c '^POSTGRESQL_CONF_shared_buffers=' "$env")" -eq 1 ]; then
-        pass "ponowne db-autotune: jeden blok"
+    out="$(cat "$plik")"
+    if [ "$(grep -c '^POSTGRESQL_CONF_shared_buffers=' "$plik")" -eq 1 ] && ! grep -q reczne "$plik"; then
+        pass "ponowne db-autotune: plik napisany od nowa"
     else
-        fail "ponowne db-autotune: zdublowany blok: $out"
+        fail "ponowne db-autotune: $out"
     fi
     if [ "$linux" -eq 1 ]; then
         _ma "dysk 5 ms (HDD) -> random_page_cost 4.0" "POSTGRESQL_CONF_random_page_cost=4.0"
     fi
 
-    # --- --auto, blok jest: nic nie mierzy; zmiana limitu -> tylko ostrzezenie
-    sed 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env" > "$t/przed"; cp "$t/przed" "$env"
+    # --- --auto, plik jest: nic nie mierzy; zmiana limitu -> tylko ostrzezenie
+    sed -i 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env"
+    cp "$plik" "$t/plik.przed"
     _uruchom --auto
-    if [ "$rc" -eq 0 ] && grep -q 'make db-autotune' <<<"$out" && cmp -s "$env" "$t/przed"; then
-        pass "--auto: zmieniony DBSERVER_MEM_LIMIT -> ostrzezenie, .env bez zmian"
+    if [ "$rc" -eq 0 ] && grep -q 'make db-autotune' <<<"$out" && cmp -s "$plik" "$t/plik.przed"; then
+        pass "--auto: zmieniony DBSERVER_MEM_LIMIT -> ostrzezenie, plik bez zmian"
     else
         fail "--auto przy zmianie limitu: rc=$rc out=$out"
     fi
+    sed -i 's/^DBSERVER_MEM_LIMIT=8g/DBSERVER_MEM_LIMIT=4g/' "$env"
+    _uruchom --auto
+    if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "--auto: limity bez zmian -> cisza"; else fail "--auto bez zmian: rc=$rc out=$out"; fi
 
-    # --- --auto, brak bloku, dbserver DZIALA (atrapa dockera) -> bez pomiaru
-    printf 'A=1\nDBSERVER_MEM_LIMIT=2g\n' > "$env"; cp "$env" "$t/przed"
+    # --- migracja: blok z .env (wczesna wersja) -> autotune.env, usuniety z .env
+    rm -f "$plik"
+    printf 'A=1\nDBSERVER_MEM_LIMIT=4g\n\n# >>> make db-autotune (2026-12-01 10:00) — stary blok\n# wejscie: DBSERVER_MEM_LIMIT=4g POSTGRESQL_RAM_PERCENT=0.95 (domyslny) DBSERVER_CPU_LIMIT=2.0 (domyslny)\nPOSTGRESQL_CONF_shared_buffers=777MB\n# <<< make db-autotune\nZ=2\n' > "$env"
+    _uruchom --auto
+    if [ "$rc" -eq 0 ] && grep -q 'POSTGRESQL_CONF_shared_buffers=777MB' "$plik" 2>/dev/null \
+        && ! grep -q 'make db-autotune\|POSTGRESQL_CONF_' "$env" && grep -q '^Z=2' "$env"; then
+        pass "migracja: blok z .env przeniesiony do autotune.env"
+    else
+        fail "migracja: rc=$rc out=$out env=$(tr '\n' ';' < "$env") plik=$(tr '\n' ';' < "$plik" 2>/dev/null)"
+    fi
+    # shellcheck disable=SC2012  # ls celowo
+    if [ "$(ls -l "$env" | cut -c1-10)" = "-rw-------" ]; then pass "migracja: tryb .env zachowany (0600)"; else fail "tryb .env po migracji: $(ls -l "$env")"; fi
+
+    # --- --auto, brak pliku, dbserver DZIALA (atrapa dockera) -> bez pomiaru
+    rm -f "$plik"
+    printf 'A=1\nDBSERVER_MEM_LIMIT=2g\n' > "$env"
     printf '#!/bin/sh\necho abc123\n' > "$t/bin/docker"
     chmod +x "$t/bin/docker"
     if [ "$linux" -eq 1 ]; then
         NODOCKER=0 _uruchom --auto
-        if [ "$rc" -eq 0 ] && grep -q 'dbserver dziala' <<<"$out" && cmp -s "$env" "$t/przed"; then
+        if [ "$rc" -eq 0 ] && grep -q 'dbserver dziala' <<<"$out" && [ ! -e "$plik" ]; then
             pass "--auto: dbserver dziala -> ostrzezenie, bez pomiaru"
         else
             fail "--auto przy dzialajacym dbserverze: rc=$rc out=$out"
@@ -3610,14 +3640,14 @@ test_db_autotune() {
     fi
     # jawne przy dzialajacym dbserverze: odmowa
     NODOCKER=0 _uruchom
-    if [ "$rc" -eq 1 ] && cmp -s "$env" "$t/przed"; then pass "jawne przy dzialajacym dbserverze: odmowa"; else fail "jawne przy dzialajacym: rc=$rc"; fi
+    if [ "$rc" -eq 1 ] && [ ! -e "$plik" ]; then pass "jawne przy dzialajacym dbserverze: odmowa"; else fail "jawne przy dzialajacym: rc=$rc"; fi
     rm -f "$t/bin/docker"
 
-    # --- --auto, brak bloku, stack zatrzymany -> pierwsze strojenie (Linux)
+    # --- --auto, brak pliku, stack zatrzymany -> pierwsze strojenie (Linux)
     if [ "$linux" -eq 1 ]; then
         _uruchom --auto
-        if [ "$rc" -eq 0 ] && grep -q '^POSTGRESQL_CONF_shared_buffers=' "$env"; then
-            pass "--auto: stack zatrzymany, brak bloku -> strojenie zapisane"
+        if [ "$rc" -eq 0 ] && grep -q '^POSTGRESQL_CONF_shared_buffers=' "$plik" 2>/dev/null; then
+            pass "--auto: stack zatrzymany, brak pliku -> strojenie zapisane"
         else
             fail "--auto przy zatrzymanym stacku: rc=$rc out=$out"
         fi
@@ -3642,6 +3672,10 @@ test_db_autotune() {
     printf 'DBSERVER_MEM_LIMIT=8g\nPOSTGRESQL_CONF_max_connections=60\n' > "$env"
     out="$(BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
     _ma "db-budget: max_connections z POSTGRESQL_CONF_*" "max_connections (autotune) 60"
+    printf 'DBSERVER_MEM_LIMIT=8g\n' > "$env"
+    mkdir -p "$t/cfg/postgresql"; printf 'POSTGRESQL_CONF_max_connections=70\n' > "$plik"
+    out="$(BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
+    _ma "db-budget: max_connections z postgresql/autotune.env" "max_connections (autotune) 70"
     rm -rf "$t"
 }
 
@@ -4276,6 +4310,11 @@ test_infra_files_hash() {
         fi
         h1="$h2"
     done
+    mkdir -p "$t/cfg/postgresql"
+    echo 'POSTGRESQL_CONF_shared_buffers=1GB' > "$t/cfg/postgresql/autotune.env"
+    BPP_CONFIGS_DIR="$t/cfg" bash "$r/scripts/infra-files-hash.sh" --zapisz >/dev/null 2>&1
+    h2="$(grep '^BPP_INFRA_FILES_HASH=' "$env" | cut -d= -f2)"
+    if [ "$h2" != "$h1" ]; then pass "postgresql/autotune.env (make db-autotune) zmienia sume"; else fail "autotune.env NIE zmienia sumy"; fi
 
     local rc
     BPP_CONFIGS_DIR="$t/brak" bash "$r/scripts/infra-files-hash.sh" --zapisz >/dev/null 2>&1; rc=$?

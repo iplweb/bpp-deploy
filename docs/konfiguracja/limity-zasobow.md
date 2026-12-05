@@ -87,7 +87,8 @@ pamięć (stąd nocny restart `kill 1`).
 !!! info "DBSERVER_MEM_LIMIT / DBSERVER_CPU_LIMIT sterują strojeniem Postgresa"
     `make db-autotune` liczy `shared_buffers`, `effective_cache_size`, `work_mem`,
     `max_connections`, WAL i równoległość z **~95%** `DBSERVER_MEM_LIMIT` i z
-    `DBSERVER_CPU_LIMIT`, mierzy dysk i zapisuje wynik w `.env` (`POSTGRESQL_CONF_*`).
+    `DBSERVER_CPU_LIMIT`, mierzy dysk i zapisuje wynik w `$BPP_CONFIGS_DIR/postgresql/autotune.env`
+    (`POSTGRESQL_CONF_*`; własne nadpisania w `.env` wygrywają).
     **Po zmianie limitów** (`make configure-resources`) przelicz:
     `make stop && make db-autotune && make up` — `make up` przypomni o tym ostrzeżeniem.
     Instalacje bez `make db-autotune` stroją się jak dotąd przy starcie kontenera, z limitu

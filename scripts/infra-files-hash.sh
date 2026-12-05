@@ -8,7 +8,7 @@
 # konfiguracja uslugi. Nie widzi natomiast zmian TRESCI plikow bind-mountowanych,
 # a oba serwisy czytaja swoje skrypty tylko przy starcie:
 #   dbserver:  dbserver/docker-entrypoint-autotune.sh, dbserver/autotune.sh,
-#              dbserver/conf-z-env.sh
+#              dbserver/conf-z-env.sh, $BPP_CONFIGS_DIR/postgresql/autotune.env
 #   pgbouncer: pgbouncer/entrypoint.sh
 # Suma trafia do labela tych uslug (docker-compose.database.yml,
 # docker-compose.pgbouncer.yml), wiec zmiana pliku po `git pull` zmienia
@@ -55,6 +55,13 @@ suma() {
 		out="$out$f $(cksum <"$REPO_DIR/$f")
 "
 	done
+	# Strojenie PostgreSQL z make db-autotune: plik w katalogu konfiguracyjnym,
+	# czytany przez dbserver przy starcie (bind-mount postgresql/). Opcjonalny —
+	# brak pliku = suma jak przed jego wprowadzeniem (bez recreate po git pull).
+	if [ -f "${BPP_CONFIGS_DIR:-}/postgresql/autotune.env" ]; then
+		out="${out}postgresql/autotune.env $(cksum <"$BPP_CONFIGS_DIR/postgresql/autotune.env")
+"
+	fi
 	printf '%s' "$out" | cksum | cut -d' ' -f1
 }
 
