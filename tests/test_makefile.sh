@@ -3625,7 +3625,9 @@ test_db_autotune() {
         fail "migracja: rc=$rc out=$out env=$(tr '\n' ';' < "$env") plik=$(tr '\n' ';' < "$plik" 2>/dev/null)"
     fi
     # shellcheck disable=SC2012  # ls celowo
-    if [ "$(ls -l "$env" | cut -c1-10)" = "-rw-------" ]; then pass "migracja: tryb .env zachowany (0600)"; else fail "tryb .env po migracji: $(ls -l "$env")"; fi
+    if _no_posix_modes; then
+        skip "migracja: tryb .env (Windows/NTFS: brak praw POSIX)"
+    elif [ "$(ls -l "$env" | cut -c1-10)" = "-rw-------" ]; then pass "migracja: tryb .env zachowany (0600)"; else fail "tryb .env po migracji: $(ls -l "$env")"; fi
 
     # --- --auto, brak pliku, dbserver DZIALA (atrapa dockera) -> bez pomiaru
     rm -f "$plik"
