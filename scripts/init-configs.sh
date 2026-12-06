@@ -368,6 +368,9 @@ LOG_MAX_FILE=5
 #      (katalog bpp-deploy, nie ten plik), potem make configure-resources,
 #   2) odkomentuj ponizsza linie:
 # DJANGO_BPP_GROBID_URL=http://grobid:8070
+# Opcja premium: modele GROBID wczytane na starcie (pierwszy PDF bez ~40 s
+# czekania), limit kontenera 5 GB - odkomentuj, potem make configure-resources:
+# GROBID_MODEL_PRELOAD=1
 EOF
 
     # Warunek na BPP_EXTERNAL_DB, nie na samo EXT_PG_VERSION: w trybie
