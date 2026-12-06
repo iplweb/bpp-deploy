@@ -36,6 +36,12 @@
   dopiero na `pgbouncer` (`unhealthy`, appserver w `Created`). Teraz staje na
   `dbserver`, a komunikat Postgresa widać w
   `docker inspect --format '{{json .State.Health}}' <kontener dbserver>`.
+- `grobid` (profil `grobid`) — `bash /opt/bpp/healthcheck.sh`: `isalive`,
+  a raz po każdym starcie kontenera także **rozgrzewka** — syntetyczny PDF na
+  `/api/processHeaderDocument`, żeby pierwszy użytkownik nie czekał 11–24 s na
+  rozgrzanie Javy i `pdfalto`. `healthy` dopiero po rozgrzewce. Nie jest
+  obserwowany przez autoheal
+  ([szczegóły](../konfiguracja/architektura.md#rozgrzewka-po-kazdym-starcie-kontenera)).
 - `pgbouncer` — `sh /bpp-entrypoint.sh zdrowie`: `SELECT 1` przez pgbouncer do
   bazy, przez **osobny** wpis `<baza>_health` z własną pulą 1 połączenia — sonda
   nie stoi w kolejce za nasyconą główną pulą, więc nie robi się `unhealthy` pod

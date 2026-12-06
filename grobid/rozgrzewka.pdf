@@ -1,0 +1,56 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 1153 >>
+stream
+BT
+/F2 18 Tf 1 0 0 1 72 760 Tm (Warm-up of a PDF header extraction service:) Tj
+/F2 18 Tf 1 0 0 1 72 738 Tm (a synthetic test document) Tj
+/F2 12 Tf 1 0 0 1 72 708 Tm (Jan Kowalski and Anna Nowak) Tj
+/F1 10 Tf 1 0 0 1 72 692 Tm (Department of Testing, Example University, Example City, Poland) Tj
+/F1 10 Tf 1 0 0 1 72 678 Tm (jan.kowalski@example.org) Tj
+/F2 12 Tf 1 0 0 1 72 648 Tm (Abstract) Tj
+/F1 10 Tf 1 0 0 1 72 632 Tm (This document is synthetic. It was written for the bpp-deploy project) Tj
+/F1 10 Tf 1 0 0 1 72 618 Tm (to warm up a GROBID container after start, so that the first real user) Tj
+/F1 10 Tf 1 0 0 1 72 604 Tm (does not wait for the Java virtual machine and native libraries to load.) Tj
+/F1 10 Tf 1 0 0 1 72 590 Tm (It contains a title, two authors, an affiliation and this abstract.) Tj
+/F1 10 Tf 1 0 0 1 72 566 Tm (Keywords: header extraction; warm-up; test document) Tj
+/F2 12 Tf 1 0 0 1 72 536 Tm (1. Introduction) Tj
+/F1 10 Tf 1 0 0 1 72 520 Tm (The body of this document is intentionally short. Only the header is) Tj
+/F1 10 Tf 1 0 0 1 72 506 Tm (processed by the service, so a single page is enough for the warm-up.) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Title (Warm-up of a PDF header extraction service) /Author (Jan Kowalski; Anna Nowak) /Producer (bpp-deploy) >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000000354 00000 n 
+0000000456 00000 n 
+0000001660 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R /Info 7 0 R >>
+startxref
+1791
+%%EOF

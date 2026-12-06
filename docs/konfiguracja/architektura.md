@@ -534,6 +534,38 @@ uruchom `make configure-resources` (liczy `grobid:5120`) albo ustaw
 `docker compose up -d --no-deps grobid`. Każda niepusta wartość zmiennej
 włącza wariant — żeby wyłączyć, usuń wiersz.
 
+### Rozgrzewka po każdym starcie kontenera
+
+Nawet z modelami wczytanymi na starcie **pierwszy** plik po starcie kontenera
+trwa dłużej niż kolejne — na produkcji 11–24 s (bez preloadu ok. 40 s), potem
+ok. 1 s. To rozgrzewka Javy (JIT), natywnych bibliotek i `pdfalto`, a nie
+modele. Żeby tego kosztu nie płacił pierwszy użytkownik, robi to healthcheck
+kontenera (`grobid/healthcheck.sh`, montowany tylko do odczytu):
+
+1. `GET /api/isalive` — dopóki GROBID nie odpowiada, kontener jest `starting`
+   (`start_period: 300s`, wczytywanie modeli nie liczy się jako błąd),
+2. raz po **każdym** starcie kontenera — `make up`, `restart: always` po
+   awarii, `docker restart` — wysyła syntetyczny `grobid/rozgrzewka.pdf`
+   (kilka KB, zmyślony tytuł i autorzy) na `/api/processHeaderDocument`, ten
+   sam endpoint, którego używa BPP, i zapisuje znacznik w `/tmp` kontenera,
+3. potem już tylko `isalive` co 15 s.
+
+Kontener jest `healthy` **dopiero po rozgrzewce**, więc `make up --wait` czeka
+na nią (zmierzone lokalnie: `healthy` ok. 18 s po starcie, pierwszy plik
+użytkownika ok. 1 s zamiast 7–14 s). Znacznik zawiera czas startu PID 1
+kontenera: zwykły plik w `/tmp` przeżywa `docker restart` (warstwa zapisywalna
+kontenera zostaje) i po restarcie rozgrzewka by się nie wykonała.
+
+Pamięć: rozgrzewka przetwarza nagłówek jednego małego pliku — ładuje te same
+modele, które i tak załadowałby pierwszy prawdziwy plik, więc nie podnosi
+zużycia ponad ok. 3,4 GB (limit 4/5 GB bez zmian).
+
+`grobid` **nie** ma labela `autoheal=true`: nieudana rozgrzewka albo
+nieodpowiadający GROBID dają `unhealthy` (widać w `make up` i
+`post-deploy-check`), ale nie pętlę restartów. Diagnoza:
+`docker inspect --format '{{json .State.Health}}' <kontener grobid>` — skrypt
+wypisuje `rozgrzewka OK w N s` albo `rozgrzewka nieudana`.
+
 Szczegóły kontenera:
 
 - obraz `grobid/grobid:0.9.1-crf` (~0,5 GB, amd64 + arm64), pin przez

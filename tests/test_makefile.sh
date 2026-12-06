@@ -854,6 +854,77 @@ test_ofelia_restart_signals() {
     rm_rf_root "$cfg"
 }
 
+# ============================================================
+# TEST 11h: grobid — rozgrzewka w healthchecku po KAZDYM starcie
+# ============================================================
+# Pierwszy PDF po starcie kontenera trwal 11-24 s (z preloadem modeli), bo JIT
+# Javy, natywne biblioteki i pdfalto rozgrzewaja sie dopiero na nim. Healthcheck
+# (grobid/healthcheck.sh) wysyla raz syntetyczny PDF i dopiero wtedy jest
+# `healthy`. Pilnujemy: (1) healthcheck i oba mounty sa w RENDERZE z profilem
+# grobid, (2) timeout healthchecku > --max-time curla rozgrzewki (inaczej
+# Docker zabija curla w trakcie pierwszego pliku bez preloadu, ~40 s),
+# (3) znacznik zalezy od startu PID 1 — goly plik w /tmp przezywa
+# `docker restart`, wiec po restarcie rozgrzewka by sie nie wykonala,
+# (4) brak labela autoheal — nieudana rozgrzewka nie moze krecic restartow.
+test_grobid_rozgrzewka() {
+    yellow "=== Test 11h: grobid — rozgrzewka w healthchecku ==="
+
+    local hc="$REPO_DIR/grobid/healthcheck.sh"
+    assert_file_exists "grobid/rozgrzewka.pdf w repo" "$REPO_DIR/grobid/rozgrzewka.pdf"
+    assert_file_contains "rozgrzewka trafia w endpoint uzywany przez BPP" \
+        '/api/processHeaderDocument' "$hc"
+    assert_file_contains "znacznik rozgrzewki zwiazany ze startem PID 1" \
+        '/proc/1/stat' "$hc"
+
+    local max_time
+    max_time="$(sed -n 's/.*--max-time \([0-9][0-9]*\) -o.*/\1/p' "$hc" | head -1)"
+
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        skip_or_fail "docker niedostepny — pomijam render compose config"
+        return
+    fi
+
+    local cfg out svc
+    cfg=$(mktemp -d)
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\n' "$cfg" > "$cfg/.env"
+    if ! out="$(cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES=grobid \
+            docker compose -p bpp-compose-test config 2>"$cfg/stderr.txt")"; then
+        fail "compose config (profil grobid) nie wyrenderowal sie ($(tail -1 "$cfg/stderr.txt"))"
+        rm_rf_root "$cfg"; return
+    fi
+
+    svc="$(svc_block grobid <(printf '%s\n' "$out") || true)"
+    if [ -z "$svc" ]; then
+        fail "brak serwisu grobid w renderze z COMPOSE_PROFILES=grobid"
+        rm_rf_root "$cfg"; return
+    fi
+    assert_svc_contains "grobid: healthcheck uruchamia skrypt rozgrzewki" \
+        '/opt/bpp/healthcheck.sh' "$svc"
+    assert_svc_contains "grobid: mount skryptu healthchecku" \
+        'source: '"$REPO_DIR"'/grobid/healthcheck.sh' "$svc"
+    assert_svc_contains "grobid: mount PDF-u rozgrzewki" \
+        'source: '"$REPO_DIR"'/grobid/rozgrzewka.pdf' "$svc"
+    if printf '%s\n' "$svc" | grep -q 'autoheal'; then
+        fail "grobid: ma label autoheal — nieudana rozgrzewka krecilaby restarty"
+    else
+        pass "grobid: bez autoheal"
+    fi
+
+    # compose config normalizuje czasy do Go-duration (np. 2m30s).
+    local timeout_raw timeout_s
+    timeout_raw="$(printf '%s\n' "$svc" | sed -n 's/^ *timeout: *//p' | head -1)"
+    timeout_s="$(printf '%s\n' "$timeout_raw" \
+        | awk '{t=0; s=$0; if (match(s,/[0-9]+m/)) t+=60*substr(s,RSTART,RLENGTH-1);
+                if (match(s,/[0-9]+s/)) t+=substr(s,RSTART,RLENGTH-1); print t}')"
+    if [ -n "$max_time" ] && [ "${timeout_s:-0}" -gt "$max_time" ]; then
+        pass "grobid: timeout healthchecku (${timeout_raw}) > --max-time rozgrzewki (${max_time} s)"
+    else
+        fail "grobid: timeout healthchecku '${timeout_raw}' nie przekracza --max-time '${max_time}'"
+    fi
+
+    rm_rf_root "$cfg"
+}
+
 test_pgbouncer_compose() {
     yellow "=== Test 11e: pgbouncer — kto laczy sie przez pule ==="
 
@@ -4366,6 +4437,7 @@ test_waf_whoami_zakres
 test_pgbouncer_compose
 test_external_sentinel_logs_in
 test_ofelia_restart_signals
+test_grobid_rozgrzewka
 test_waf_crossfilter
 test_log_monitoring_waf_filter
 test_env_sample

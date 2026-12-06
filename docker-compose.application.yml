@@ -228,6 +228,17 @@ services:
   # Bez published portu (tylko siec projektu, `grobid:8070`). GROBID nie
   # laczy sie z zewnatrz (consolidateHeader=0; CrossRef dociaga BPP).
   # Obraz `-crf` (~0,5 GB, amd64+arm64); `-full` ma ~15 GB i chce GPU.
+  #
+  # ROZGRZEWKA: healthcheck (grobid/healthcheck.sh) po kazdym starcie kontenera
+  # (make up, restart: always, docker restart) wysyla RAZ syntetyczny
+  # grobid/rozgrzewka.pdf na /api/processHeaderDocument; potem tylko isalive.
+  # Pierwszy plik po starcie trwa 11-24 s (z preloadem) / ~40 s (bez), kolejne
+  # ~1 s - ten koszt placi rozgrzewka, nie pierwszy uzytkownik. `healthy`
+  # dopiero po rozgrzewce, wiec `make up --wait` czeka na nia (do ~1 min).
+  # Pamiec: ten sam model naglowka, ktory i tak laduje pierwszy prawdziwy plik.
+  # BEZ labela autoheal=true: nieudana rozgrzewka/isalive daje `unhealthy`
+  # (widac w post-deploy-check), ale nie petle restartow. start_period dlugi,
+  # bo wczytanie modeli trwa; timeout > --max-time curla w skrypcie (140 s).
   grobid:
     image: grobid/grobid:${GROBID_VERSION:-0.9.1-crf}
     profiles: ['grobid']
@@ -239,6 +250,14 @@ services:
       # modele wczytane na starcie, pierwszy PDF bez ~40 s czekania; limit
       # 5 GB. Uwaga: KAŻDA niepusta wartość włącza wariant (także "0").
       - ./grobid/grobid${GROBID_MODEL_PRELOAD:+-preload}.yaml:/opt/grobid/grobid-home/config/grobid.yaml:ro
+      - ./grobid/healthcheck.sh:/opt/bpp/healthcheck.sh:ro
+      - ./grobid/rozgrzewka.pdf:/opt/bpp/rozgrzewka.pdf:ro
+    healthcheck:
+      test: ["CMD", "bash", "/opt/bpp/healthcheck.sh"]
+      interval: 15s
+      timeout: 150s
+      start_period: 300s
+      retries: 3
     deploy:
       resources:
         limits:
