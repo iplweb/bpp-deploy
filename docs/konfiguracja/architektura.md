@@ -492,6 +492,50 @@ od `DOCKER_VERSION` — pin przez `HTML2DOCX_VERSION`.
     usunięty. Flaga w istniejących `.env` jest **nieszkodliwa** (nikt jej już nie
     czyta) — nie trzeba jej kasować, ale nic już nie robi.
 
+## Odczyt danych z PDF — opcjonalny sidecar `grobid`
+
+BPP potrafi odczytać metadane pracy (tytuł, autorów, DOI, czasopismo,
+streszczenie) z jej pliku PDF: kafelek **„Plik PDF”** w importerze publikacji
+i uzupełnianie danych w formularzu **„Zgłoś publikację”**. Odczyt wykonuje
+[GROBID](https://github.com/kermitt2/grobid) (licencja Apache 2.0) — osobny
+kontener `grobid`. Opis funkcji dla administratora BPP:
+[Odczyt danych z plików PDF (GROBID)](https://iplweb.github.io/bpp/administrator/odczyt-pdf-grobid/).
+
+!!! warning "Wymaga ok. 4 GB RAM — włączaj tylko na hostach 16 GB+"
+    GROBID trzyma modele rozpoznawania dokumentu w pamięci: **stale ~3,4 GB**,
+    niezależnie od liczby przetwarzanych plików. Kontener ma twardy limit
+    `GROBID_MEM_LIMIT=4g` (przy 2–3 GB kończy się OOM). Na hoście z 8 GB RAM
+    i bazą w Dockerze **nie włączaj** — GROBID odbierze bazie pamięć podręczną.
+    CPU nie ma znaczenia (pierwszy plik ~15 s, kolejne ~1 s; limit 1 CPU).
+
+Serwis jest **domyślnie wyłączony**. Włączenie to **dwa** kroki opt-in — w
+**dwóch różnych** plikach `.env` — plus przeliczenie limitów:
+
+| Krok | Plik | Wpis |
+|---|---|---|
+| 1. Uruchom kontener | `.env` w **katalogu repo** `bpp-deploy` | `COMPOSE_PROFILES=grobid` (z innymi profilami: `html2docx,grobid`) |
+| 2. Przelicz limity | — | `make configure-resources` (odejmuje 4 GB GROBID-a od puli bazy/aplikacji/workera) |
+| 3. Wskaż go Django | `.env` w `$BPP_CONFIGS_DIR` | `DJANGO_BPP_GROBID_URL=http://grobid:8070` |
+
+Potem `make up`. Brak `DJANGO_BPP_GROBID_URL` to **miękka degradacja** — funkcji
+po prostu nie ma w UI. Adres bez kontenera też niczego nie wywraca: odczyt PDF
+zgłosi „Usługa odczytu PDF (GROBID) jest niedostępna”.
+
+Szczegóły kontenera:
+
+- obraz `grobid/grobid:0.9.1-crf` (~0,5 GB, amd64 + arm64), pin przez
+  `GROBID_VERSION`; wariantu `-full` (~15 GB, modele deep learning, chce GPU)
+  nie używamy,
+- `grobid/grobid.yaml` montowany tylko do odczytu: **bez preloadu modeli**
+  (BPP używa tylko odczytu nagłówka, więc modele pełnego tekstu i bibliografii
+  nie trafiają do pamięci) i **jeden wątek** z kolejką 30 s — to obniża zużycie
+  pamięci z OOM przy 4 GB do ~3,4 GB. Ten sam plik jest w repo `bpp`
+  (`docker/grobid/grobid.yaml`) — przy zmianie wersji obrazu porównaj go
+  z domyślną konfiguracją nowego obrazu,
+- sterta Javy mała (`-Xmx512m`) — modele siedzą w pamięci natywnej, poza stertą,
+- bez publikowanego portu (tylko sieć projektu, `grobid:8070`); GROBID nie
+  łączy się z internetem — dane z CrossRef dociąga BPP.
+
 ## Kompilator motywów — serwis `motyw-kompilator`
 
 BPP ma **konfigurator wyglądu** (`/bpp/konfigurator-wygladu/`): administrator

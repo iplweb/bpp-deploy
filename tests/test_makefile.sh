@@ -3600,7 +3600,8 @@ test_db_autotune() {
     fi
 
     # --- --auto, plik jest: nic nie mierzy; zmiana limitu -> tylko ostrzezenie
-    sed -i 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env"
+    # -i.bak: przenośne na BSD sed (macOS), gdzie gołe -i bierze skrypt za sufiks.
+    sed -i.bak 's/^DBSERVER_MEM_LIMIT=4g/DBSERVER_MEM_LIMIT=8g/' "$env" && rm -f "$env.bak"
     cp "$plik" "$t/plik.przed"
     _uruchom --auto
     if [ "$rc" -eq 0 ] && grep -q 'make db-autotune' <<<"$out" && cmp -s "$plik" "$t/plik.przed"; then
@@ -3608,7 +3609,8 @@ test_db_autotune() {
     else
         fail "--auto przy zmianie limitu: rc=$rc out=$out"
     fi
-    sed -i 's/^DBSERVER_MEM_LIMIT=8g/DBSERVER_MEM_LIMIT=4g/' "$env"
+    # -i.bak: przenośne na BSD sed (macOS), gdzie gołe -i bierze skrypt za sufiks.
+    sed -i.bak 's/^DBSERVER_MEM_LIMIT=8g/DBSERVER_MEM_LIMIT=4g/' "$env" && rm -f "$env.bak"
     _uruchom --auto
     if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "--auto: limity bez zmian -> cisza"; else fail "--auto bez zmian: rc=$rc out=$out"; fi
 

@@ -27,7 +27,7 @@
 # flower, ofelia (przez appserver — przy okazji zadna nocna komenda nie trafi
 # w srodek deployu) i workerserver-status, jesli akurat dziala. NIE wychodza:
 # webserver (nginx ma pokazac strone serwisowa), monitoring, backup-runner,
-# rclone, html2docx, motyw-kompilator — zaden nie ma depends_on na baze/redisa.
+# rclone, html2docx, grobid, motyw-kompilator — zaden nie ma depends_on na baze/redisa.
 #
 # Fail-open: ten krok nigdy nie blokuje deployu. Brak kontenerow (swieza
 # instalacja), blad dockera albo nieudany stop = komunikat i exit 0; `up`

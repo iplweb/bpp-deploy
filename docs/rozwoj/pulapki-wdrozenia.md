@@ -269,7 +269,7 @@ kontenery projektu, które przechodnio zależą (`depends_on`) od `dbserver`,
 `appserver`, `authserver`, `workerserver`, `denorm-queue`, `celerybeat`,
 `flower`, `ofelia` (przez `appserver`) i `workerserver-status`, jeśli akurat
 działa. **Nie** wychodzą: `webserver` (nginx ma pokazywać stronę serwisową),
-monitoring, `backup-runner`, `rclone`, `html2docx`, `motyw-kompilator` — żaden nie
+monitoring, `backup-runner`, `rclone`, `html2docx`, `grobid`, `motyw-kompilator` — żaden nie
 ma `depends_on` na bazę/Redisa.
 
 Skrypt jest **fail-open**: brak kontenerów (świeża instalacja), błąd
