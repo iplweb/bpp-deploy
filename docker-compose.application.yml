@@ -211,6 +211,37 @@ services:
     restart: always
     logging: *default-logging
 
+  # === GROBID (odczyt metadanych publikacji z PDF) ===
+  # OPCJONALNY sidecar: importer publikacji (kafelek „Plik PDF”) i formularz
+  # „Zgłoś publikację” (uzupełnianie danych z PDF). Domyslnie WYLACZONY -
+  # startuje tylko z profilem `grobid` w COMPOSE_PROFILES (repo-lokalny .env).
+  # Django uzywa go dopiero, gdy w ${BPP_CONFIGS_DIR}/.env jest
+  # DJANGO_BPP_GROBID_URL=http://grobid:8070; brak = funkcji nie ma w UI.
+  #
+  # PAMIEC: stale ~3,4 GB (modele CRF w pamieci natywnej, poza sterta Javy -
+  # stad mala sterta w JAVA_OPTS). Limit 4 GB; przy 2-3 GB OOM. Wlaczac tylko
+  # na hostach z >= 4 GB zapasu (w praktyce 16 GB RAM+); configure-resources
+  # odejmuje GROBID_MEM_LIMIT od puli dbserver/appserver/worker, gdy profil
+  # jest wlaczony. grobid/grobid.yaml: bez preloadu modeli, 1 watek.
+  #
+  # Bez published portu (tylko siec projektu, `grobid:8070`). GROBID nie
+  # laczy sie z zewnatrz (consolidateHeader=0; CrossRef dociaga BPP).
+  # Obraz `-crf` (~0,5 GB, amd64+arm64); `-full` ma ~15 GB i chce GPU.
+  grobid:
+    image: grobid/grobid:${GROBID_VERSION:-0.9.1-crf}
+    profiles: ['grobid']
+    restart: always
+    environment:
+      JAVA_OPTS: "-Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC"
+    volumes:
+      - ./grobid/grobid.yaml:/opt/grobid/grobid-home/config/grobid.yaml:ro
+    deploy:
+      resources:
+        limits:
+          memory: ${GROBID_MEM_LIMIT:-4g}
+          cpus: "${GROBID_CPU_LIMIT:-1.0}"
+    logging: *default-logging
+
   # === Kompilator motywów (konfigurator wyglądu BPP) ===
   # Buduje CSS motywu z ustawień z konfiguratora wyglądu („Zastosuj”) i przy
   # migracji wyglądu po aktualizacji BPP (appserver: manage.py odswiez_motywy).

@@ -116,6 +116,15 @@ bo jego realny apetyt na RAM zależy od liczby procesów-dzieci prefork.
     Plik `netdata.conf` jest [force-syncowany](architektura.md#netdataconf-renderowany-host-side) —
     nie edytuj go ręcznie, używaj knobów `.env`.
 
+## Usługi opcjonalne
+
+Opcjonalny `grobid` (profil `grobid`, odczyt danych z PDF) ma stały cap
+`GROBID_MEM_LIMIT=4g` i `GROBID_CPU_LIMIT=1.0`. Gdy profil `grobid` jest w
+`COMPOSE_PROFILES`, `configure-resources` doliczy go do stałych capów — pula
+bazy, aplikacji i workera zmniejszy się o 4 GB. Po włączeniu profilu uruchom
+`make configure-resources` ponownie. Szczegóły:
+[architektura](architektura.md#odczyt-danych-z-pdf-opcjonalny-sidecar-grobid).
+
 ## Bez limitu
 
 Cztery usługi celowo nie mają limitu RAM:

@@ -139,6 +139,18 @@ FIXED_MEM=(
     "pgbouncer:64"
 )
 
+# Opcjonalny GROBID (profil `grobid` w COMPOSE_PROFILES repo-lokalnego .env):
+# staly apetyt ~3,4 GB (modele w pamieci), wiec gdy jest wlaczony, jego cap
+# odejmujemy od puli jak pozostale FIXED. COMPOSE_PROFILES czytamy grepem -
+# repo-lokalny .env bywa nie-sourcowany (BPP_CONFIGS_DIR z eksportu).
+_profiles="${COMPOSE_PROFILES:-}"
+if [ -z "$_profiles" ] && [ -f "$REPO_DIR/.env" ]; then
+    _profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' "$REPO_DIR/.env" | tail -1 | tr -d "\"'")
+fi
+if [[ ",${_profiles// /}," == *",grobid,"* ]]; then
+    FIXED_MEM+=("grobid:4096")
+fi
+
 # Format: name:floor_mb:surplus_weight. Dziela pule po odjeciu fixed.
 # Od konsolidacji workerow jest JEDEN worker (`workerserver`, obie kolejki:
 # celery + denorm) - przejmuje laczna wage nadwyzki dwoch poprzednich (20+15=35).
@@ -454,6 +466,7 @@ var_prefix_for() {
         ofelia)                 echo "OFELIA" ;;
         autoheal)               echo "AUTOHEAL" ;;
         pgbouncer)              echo "PGBOUNCER" ;;
+        grobid)                 echo "GROBID" ;;
         *) echo "UNKNOWN" ;;
     esac
 }

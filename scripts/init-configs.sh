@@ -359,6 +359,15 @@ LOG_MAX_FILE=5
 #   2) odkomentuj ponizsza linie (adres serwisu w sieci compose; brak =
 #      fallback wylaczony, miekka degradacja bez crasha):
 # DJANGO_BPP_HTML2DOCX_URL=http://html2docx:3030/convert
+
+# === GROBID (opcjonalny odczyt danych publikacji z PDF) ===
+# Kafelek „Plik PDF” w importerze i uzupelnianie danych z PDF w „Zglos
+# publikacje”. Domyslnie WYLACZONY. Wymaga ~4 GB RAM zapasu (host 16 GB+).
+# Wlaczenie = DWA kroki (oba opt-in):
+#   1) dodaj profil 'grobid' do COMPOSE_PROFILES w REPO-lokalnym .env
+#      (katalog bpp-deploy, nie ten plik), potem make configure-resources,
+#   2) odkomentuj ponizsza linie:
+# DJANGO_BPP_GROBID_URL=http://grobid:8070
 EOF
 
     # Warunek na BPP_EXTERNAL_DB, nie na samo EXT_PG_VERSION: w trybie
