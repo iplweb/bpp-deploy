@@ -68,10 +68,12 @@ dbtune_autotune_lines() {
 }
 
 # Scala dwa zestawy "klucz = wartosc": linie z $2 zastepuja te same klucze z $1.
+# Nadpisania ida przez ENVIRON, nie `-v`: BSD awk (macOS) nie przyjmuje
+# wartosci -v z nowa linia ("newline in string").
 dbtune_merge_lines() {
-    awk -v nadpis="$2" '
+    DBTUNE_NADPIS="$2" awk '
         BEGIN {
-            n = split(nadpis, L, "\n")
+            n = split(ENVIRON["DBTUNE_NADPIS"], L, "\n")
             for (i = 1; i <= n; i++) if (L[i] != "") { k = L[i]; sub(/ = .*/, "", k); N[k] = L[i]; kol[++m] = k }
         }
         { k = $0; sub(/ = .*/, "", k); if (k in N) next; print }
