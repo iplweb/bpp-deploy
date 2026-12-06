@@ -61,6 +61,12 @@ server {
     listen [::]:443 quic;
     http2 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    # Bufor strumienia HTTP/3 (QUIC). Domyslne 64k ogranicza okno odbioru
+    # strumienia, wiec upload z przegladarki po h3 szedl ~20-30 KB/s: plik
+    # PDF 1,2 MB w „Zglos publikacje” wysylal sie ~60 s, ten sam plik po h2
+    # z tej samej sieci ~1 s (publikacje.up.lublin.pl, 2026-12-06). 1m na
+    # strumien; pamiec rosnie tylko przy aktywnych uploadach.
+    http3_stream_buffer_size 1m;
     server_name ${VHOST_NAME};
 
     ssl_certificate ${VHOST_CERT_PATH};
