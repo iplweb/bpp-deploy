@@ -521,6 +521,19 @@ Potem `make up`. Brak `DJANGO_BPP_GROBID_URL` to **miękka degradacja** — funk
 po prostu nie ma w UI. Adres bez kontenera też niczego nie wywraca: odczyt PDF
 zgłosi „Usługa odczytu PDF (GROBID) jest niedostępna”.
 
+### Opcja premium: modele wczytane na starcie
+
+Domyślnie GROBID wczytuje modele dopiero przy pierwszym pliku, więc pierwszy
+PDF po starcie kontenera czeka ok. 40 s, a kolejne idą w ok. 1 s. Opcja
+`GROBID_MODEL_PRELOAD=1` w `.env` w `$BPP_CONFIGS_DIR` montuje
+`grobid/grobid-preload.yaml` (`modelPreload: true`) — modele są w pamięci od
+startu, pierwszy plik trwa ok. 7 s. Pamięć: ok. 3,1 GB zaraz po starcie,
+ok. 3,4 GB w pracy, dlatego limit kontenera to **5 GB**: po ustawieniu opcji
+uruchom `make configure-resources` (liczy `grobid:5120`) albo ustaw
+`GROBID_MEM_LIMIT=5120m` ręcznie, potem
+`docker compose up -d --no-deps grobid`. Każda niepusta wartość zmiennej
+włącza wariant — żeby wyłączyć, usuń wiersz.
+
 Szczegóły kontenera:
 
 - obraz `grobid/grobid:0.9.1-crf` (~0,5 GB, amd64 + arm64), pin przez

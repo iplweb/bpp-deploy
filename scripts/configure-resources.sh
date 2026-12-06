@@ -147,8 +147,19 @@ _profiles="${COMPOSE_PROFILES:-}"
 if [ -z "$_profiles" ] && [ -f "$REPO_DIR/.env" ]; then
     _profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' "$REPO_DIR/.env" | tail -1 | tr -d "\"'")
 fi
+# GROBID_MODEL_PRELOAD=1 (opcja premium, modele wczytane na starcie) trzyma
+# modele w pamieci od startu - wtedy cap 5 GB zamiast 4 GB. Wartosc z env
+# albo z $ENV_FILE (czytana sedem, nie sourcowana).
+_grobid_preload="${GROBID_MODEL_PRELOAD:-}"
+if [ -z "$_grobid_preload" ] && [ -f "$ENV_FILE" ]; then
+    _grobid_preload=$(sed -n 's/^GROBID_MODEL_PRELOAD=//p' "$ENV_FILE" | tail -1 | tr -d "\"'")
+fi
 if [[ ",${_profiles// /}," == *",grobid,"* ]]; then
-    FIXED_MEM+=("grobid:4096")
+    if [ -n "$_grobid_preload" ]; then
+        FIXED_MEM+=("grobid:5120")
+    else
+        FIXED_MEM+=("grobid:4096")
+    fi
 fi
 
 # Format: name:floor_mb:surplus_weight. Dziela pule po odjeciu fixed.

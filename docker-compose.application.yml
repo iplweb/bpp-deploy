@@ -222,7 +222,8 @@ services:
   # stad mala sterta w JAVA_OPTS). Limit 4 GB; przy 2-3 GB OOM. Wlaczac tylko
   # na hostach z >= 4 GB zapasu (w praktyce 16 GB RAM+); configure-resources
   # odejmuje GROBID_MEM_LIMIT od puli dbserver/appserver/worker, gdy profil
-  # jest wlaczony. grobid/grobid.yaml: bez preloadu modeli, 1 watek.
+  # jest wlaczony. grobid/grobid.yaml: bez preloadu modeli, 1 watek;
+  # GROBID_MODEL_PRELOAD=1 -> grobid/grobid-preload.yaml i limit 5 GB.
   #
   # Bez published portu (tylko siec projektu, `grobid:8070`). GROBID nie
   # laczy sie z zewnatrz (consolidateHeader=0; CrossRef dociaga BPP).
@@ -234,7 +235,10 @@ services:
     environment:
       JAVA_OPTS: "-Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC"
     volumes:
-      - ./grobid/grobid.yaml:/opt/grobid/grobid-home/config/grobid.yaml:ro
+      # GROBID_MODEL_PRELOAD=1 (opcja premium) → grobid/grobid-preload.yaml:
+      # modele wczytane na starcie, pierwszy PDF bez ~40 s czekania; limit
+      # 5 GB. Uwaga: KAŻDA niepusta wartość włącza wariant (także "0").
+      - ./grobid/grobid${GROBID_MODEL_PRELOAD:+-preload}.yaml:/opt/grobid/grobid-home/config/grobid.yaml:ro
     deploy:
       resources:
         limits:

@@ -119,7 +119,8 @@ bo jego realny apetyt na RAM zależy od liczby procesów-dzieci prefork.
 ## Usługi opcjonalne
 
 Opcjonalny `grobid` (profil `grobid`, odczyt danych z PDF) ma stały cap
-`GROBID_MEM_LIMIT=4g` i `GROBID_CPU_LIMIT=1.0`. Gdy profil `grobid` jest w
+`GROBID_MEM_LIMIT=4g` (z opcją `GROBID_MODEL_PRELOAD=1` — 5 GB) i
+`GROBID_CPU_LIMIT=1.0`. Gdy profil `grobid` jest w
 `COMPOSE_PROFILES`, `configure-resources` doliczy go do stałych capów — pula
 bazy, aplikacji i workera zmniejszy się o 4 GB. Po włączeniu profilu uruchom
 `make configure-resources` ponownie. Szczegóły:
