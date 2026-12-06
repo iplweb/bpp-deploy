@@ -361,8 +361,8 @@ LOG_MAX_FILE=5
 # DJANGO_BPP_HTML2DOCX_URL=http://html2docx:3030/convert
 
 # === GROBID (opcjonalny odczyt danych publikacji z PDF) ===
-# Kafelek „Plik PDF” w importerze i uzupelnianie danych z PDF w „Zglos
-# publikacje”. Domyslnie WYLACZONY. Wymaga ~4 GB RAM zapasu (host 16 GB+).
+# Kafelek "Plik PDF" w importerze i uzupelnianie danych z PDF w "Zglos
+# publikacje". Domyslnie WYLACZONY. Wymaga ~4 GB RAM zapasu (host 16 GB+).
 # Wlaczenie = DWA kroki (oba opt-in):
 #   1) dodaj profil 'grobid' do COMPOSE_PROFILES w REPO-lokalnym .env
 #      (katalog bpp-deploy, nie ten plik), potem make configure-resources,
