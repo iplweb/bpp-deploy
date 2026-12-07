@@ -3554,6 +3554,8 @@ test_db_autotune_external() {
     _ma "CPU podane, nie wykryte z hosta"        "max_worker_processes = 8"
     _ma "wersja ALTER SYSTEM"                    "ALTER SYSTEM SET shared_buffers = '4GB';"
     _ma "reload po ALTER SYSTEM"                 "SELECT pg_reload_conf();"
+    _ma "JIT wylaczony (postgresql.conf)"        "jit = off"
+    _ma "JIT wylaczony (ALTER SYSTEM)"           "ALTER SYSTEM SET jit = 'off';"
     _ma "lista parametrow wymagajacych restartu" "(reload nie wystarczy): max_connections"
     if grep -q "POSTGRESQL_RAM_THIS_MUCH" <<<"$out"; then
         fail "komentarze o zmiennych kontenera nie trafiaja do gotowca"
@@ -3625,6 +3627,8 @@ test_db_autotune() {
     _nie_ma "conf-z-env: pusta w .env usuwa parametr z pliku" "work_mem"
     _nie_ma "conf-z-env: komentarz pliku pominiety" "komentarz"
     assert_file_contains "entrypoint: conf-z-env przed autotune.sh" 'CONF_Z_ENV' "$REPO_DIR/dbserver/docker-entrypoint-autotune.sh"
+    assert_file_contains "entrypoint: jit = off na poczatku pliku (POSTGRESQL_CONF_jit nadpisuje)" \
+        'echo "jit = off"' "$REPO_DIR/dbserver/docker-entrypoint-autotune.sh"
     assert_file_contains "compose: conf-z-env.sh zamontowany" 'dbserver/conf-z-env.sh:/conf-z-env.sh:ro' "$REPO_DIR/docker-compose.database.yml"
     # shellcheck disable=SC2016  # wzorzec doslowny
     assert_file_contains "compose: katalog postgresql/ zamontowany (nie env_file)" '${BPP_CONFIGS_DIR}/postgresql:/bpp-postgresql:ro' "$REPO_DIR/docker-compose.database.yml"
