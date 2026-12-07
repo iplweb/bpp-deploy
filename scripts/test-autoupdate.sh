@@ -263,6 +263,24 @@ assert_deployed "ostrzezenie wlaczone -> make run"
 if marker_has "make-pull"; then pass "ostrzezenie wlaczone -> sesja z ostrzezeniem (make pull)"; else fail "ostrzezenie wlaczone -> brak make pull"; fi
 assert_exit 0 "ostrzezenie + stary obraz -> exit 0 (petla nie staje)"
 
+# 8. Ostrzezenie + backup -> kopia W OKNIE BANERA (w sesji z ostrzezeniem, po
+# `make pull`), a nie przed nia; dokladnie jedna kopia.
+AUTOUPDATE_WARNING_MINUTES=1 AUTOUPDATE_DB_BACKUP=1 MOCK_IMAGE_CHANGE=1 run_cycle
+assert_deployed "ostrzezenie + backup -> make run"
+kopie="$(grep -c "make-db-backup" "$MARKER" 2>/dev/null || true)"
+if [ "$kopie" = "1" ]; then pass "ostrzezenie + backup -> dokladnie jedna kopia"; else fail "ostrzezenie + backup -> kopii: $kopie (oczekiwano 1)"; fi
+p_pull="$(grep -n "make-pull" "$MARKER" | head -1 | cut -d: -f1)"
+p_kopia="$(grep -n "make-db-backup" "$MARKER" | head -1 | cut -d: -f1)"
+if [ -n "$p_pull" ] && [ -n "$p_kopia" ] && [ "$p_pull" -lt "$p_kopia" ]; then
+	pass "ostrzezenie + backup -> kopia w sesji z ostrzezeniem (po make pull)"
+else
+	fail "ostrzezenie + backup -> kopia nie w oknie banera (pull=${p_pull:-brak}, kopia=${p_kopia:-brak})"
+fi
+
+AUTOUPDATE_WARNING_MINUTES=1 AUTOUPDATE_DB_BACKUP=1 MOCK_BACKUP_FAIL=1 MOCK_IMAGE_CHANGE=1 run_cycle
+assert_not_deployed "ostrzezenie + backup pada -> brak make run"
+if [ "$RUN_EXIT" -ne 0 ]; then pass "ostrzezenie + backup pada -> exit != 0"; else fail "ostrzezenie + backup pada -> exit powinien byc != 0"; fi
+
 # 9. Odtagowany obraz ("none -> ID") NIE jest nowsza wersja.
 #
 # REGRESJA Z PRODUKCJI (2026-08-05). `mcuadros/ofelia:0.3.21` gubil tag po

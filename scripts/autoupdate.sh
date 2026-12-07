@@ -12,7 +12,8 @@
 # swiezo co iteracje, wiec po `git pull` nastepny cykl uzywa juz nowej logiki.
 #
 # Zmienne srodowiskowe (wszystkie z domyslnymi):
-#   AUTOUPDATE_DB_BACKUP=1     -> `make db-backup` przed deployem (domyslnie wyl.)
+#   AUTOUPDATE_DB_BACKUP=1     -> `make db-backup` przed deployem (domyslnie wyl.);
+#                                  z AUTOUPDATE_WARNING_MINUTES — w oknie banera
 #   AUTOUPDATE_LOCK_DIR=<dir>   -> nadpisanie katalogu locka (glownie do testow)
 #   AUTOUPDATE_LOCK_MAX_AGE_MINUTES=120 -> po tylu minutach trwajacy cykl jest
 #                                  glosno zglaszany jako wiszacy (lock zywego
@@ -430,7 +431,16 @@ fi
 
 log "Wykryto zmiany -> deploy."
 
-if [ "${AUTOUPDATE_DB_BACKUP:-0}" = "1" ]; then
+warning_minutes="${AUTOUPDATE_WARNING_MINUTES:-0}"
+z_ostrzezeniem=0
+if [ -n "$warning_minutes" ] && [ "$warning_minutes" != "0" ]; then
+	z_ostrzezeniem=1
+fi
+
+# Z ostrzezeniem kopia idzie W OKNIE BANERA (deploy-with-warning.sh, BACKUP=db):
+# uzytkownicy juz wiedza o przerwie, a baza jest kopiowana tuz przed migracjami.
+# Bez ostrzezenia — jak dotad, przed git pull.
+if [ "${AUTOUPDATE_DB_BACKUP:-0}" = "1" ] && [ "$z_ostrzezeniem" -eq 0 ]; then
 	log "AUTOUPDATE_DB_BACKUP=1 -> backup bazy przed deployem."
 	if ! "$MAKE" db-backup; then
 		log "BLAD: backup bazy nieudany — PRZERYWAM deploy (fail-safe)."
@@ -459,14 +469,19 @@ if [ "$git_changed" -eq 1 ]; then
 	fi
 fi
 
-warning_minutes="${AUTOUPDATE_WARNING_MINUTES:-0}"
-if [ -n "$warning_minutes" ] && [ "$warning_minutes" != "0" ]; then
+if [ "$z_ostrzezeniem" -eq 1 ]; then
 	# Nienadzorowana aktualizacja z uprzedzeniem uzytkownikow: baner na
 	# $warning_minutes minut, potem blokada, deploy i odblokowanie. Sesja jest
 	# tu bez TTY, wiec okno banera to zwykly sleep, a stary obraz (bez komend
 	# django-countdown) degraduje sie do zwyklego deployu zamiast pytac.
 	log "AUTOUPDATE_WARNING_MINUTES=$warning_minutes -> deploy z ostrzezeniem."
-	MINUTES="$warning_minutes" bash "$REPO_DIR/scripts/deploy-with-warning.sh"
+	backup_w_oknie=""
+	if [ "${AUTOUPDATE_DB_BACKUP:-0}" = "1" ]; then
+		backup_w_oknie="db"
+		log "AUTOUPDATE_DB_BACKUP=1 -> backup bazy w oknie banera."
+	fi
+	MINUTES="$warning_minutes" BACKUP="$backup_w_oknie" \
+		bash "$REPO_DIR/scripts/deploy-with-warning.sh"
 	rc=$?
 else
 	log "make run (BPP_SKIP_HEALTH_GATE=1)"
