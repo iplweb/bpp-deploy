@@ -78,6 +78,9 @@ if [ "$target" = "run" ]; then
 	[ -n "${MOCK_RUN_SLEEP:-}" ] && sleep "$MOCK_RUN_SLEEP"
 	[ "${MOCK_RUN_FAIL:-0}" = "1" ] && exit 2
 fi
+case "$target" in
+	db-backup | backup) [ "${MOCK_BACKUP_FAIL:-0}" = "1" ] && exit 3 ;;
+esac
 exit 0
 EOF
 chmod +x "$MOCK_BIN/make"
@@ -246,6 +249,42 @@ rc=$?
 assert_exit_zero "$rc" "stary obraz: deploy mimo wszystko (exit 0)"
 assert_contains "stary obraz: make run mimo braku wsparcia" "make: run"
 assert_not_contains "stary obraz: bez start_countdown" "django: start_countdown"
+
+# --- 10a. BACKUP=db: kopia PO banerze, PRZED make run -----------------------
+reset_marker
+run_deploy BACKUP=db
+rc=$?
+assert_exit_zero "$rc" "BACKUP=db: exit 0"
+assert_before "BACKUP=db: start_countdown PRZED kopia" "django: start_countdown" "make: db-backup"
+assert_before "BACKUP=db: kopia PRZED make run" "make: db-backup" "make: run"
+
+reset_marker
+run_deploy BACKUP=full
+assert_contains "BACKUP=full -> make backup" "make: backup"
+
+reset_marker
+run_deploy
+assert_not_contains "bez BACKUP: brak kopii" "make: db-backup"
+
+# --- 10b. Nieudana kopia: bez deployu, baner zdjety --------------------------
+reset_marker
+run_deploy BACKUP=db MOCK_BACKUP_FAIL=1
+rc=$?
+assert_exit_nonzero "$rc" "nieudana kopia: exit != 0"
+assert_not_contains "nieudana kopia: NIE ma make run" "make: run"
+assert_contains "nieudana kopia: baner zdjety" "django: stop_countdown"
+
+# --- 10c. Bledna wartosc BACKUP: nic nie ruszamy ----------------------------
+reset_marker
+run_deploy BACKUP=cokolwiek
+rc=$?
+assert_exit_nonzero "$rc" "BACKUP=cokolwiek: exit != 0"
+assert_not_contains "BACKUP=cokolwiek: nawet bez pull" "make: pull"
+
+# --- 10d. Stary obraz bez banera: kopia i tak przed make run ----------------
+reset_marker
+run_deploy MOCK_NO_COUNTDOWN=1 BACKUP=db
+assert_before "stary obraz + BACKUP=db: kopia PRZED make run" "make: db-backup" "make: run"
 
 echo ""
 echo "=== Testy site-down-warning.sh ==="

@@ -131,7 +131,7 @@ run: pull build update-configs up
 #   MESSAGE  - naglowek banera i strony przerwy
 #   SITE_IDS - lista id witryn przy multi-hoscie (domyslnie: witryna biezaca)
 # Pelny opis: docs/eksploatacja/przerwa-techniczna.md
-SITE_DOWN_ENV = MINUTES='$(MINUTES)' SERVICE='$(SERVICE)' MESSAGE='$(MESSAGE)' \
+SITE_DOWN_ENV = MINUTES='$(MINUTES)' SERVICE='$(SERVICE)' MESSAGE='$(MESSAGE)' BACKUP='$(BACKUP)' \
                 LONG_DESCRIPTION='$(LONG_DESCRIPTION)' SITE_IDS='$(SITE_IDS)'
 
 run-with-warning: validate-env-quotes

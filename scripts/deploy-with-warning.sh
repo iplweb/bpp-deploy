@@ -3,7 +3,8 @@
 # deploy-with-warning.sh — deploy BPP z uprzedzeniem uzytkownikow.
 #
 #   FAZA 1  make pull                  (bez wplywu na uzytkownikow)
-#   FAZA 2  baner "za N minut przerwa" (sztywne okno, tick statusu)
+#   FAZA 2  baner "za N minut przerwa" (sztywne okno, tick statusu);
+#           przy BACKUP=db|full kopia zapasowa W TYM OKNIE, zaraz po banerze
 #   FAZA 3  odciecie -> make run -> bramka zdrowia
 #   FAZA 4  zdjecie blokady
 #
@@ -18,6 +19,10 @@
 #
 # Zmienne (wszystkie z domyslnymi — patrz scripts/site-down-warning.sh):
 #   MINUTES, SERVICE, MESSAGE, SITE_IDS
+#   BACKUP  (puste)  — db: `make db-backup`, full: `make backup`; kopia idzie po
+#                      wywieszeniu banera, a przed odcieciem. Gdy trwa dluzej niz
+#                      okno banera, odciecie nastepuje zaraz po niej. Nieudana
+#                      kopia przerywa deploy (baner zdejmowany, nic nie ruszone).
 #   SITE_DOWN_TICK_INTERVAL       (30 s)  — co ile wypisywac status w oknie banera
 #   SITE_DOWN_HEARTBEAT_INTERVAL  (60 s)  — co ile podtrzymywac podloge blokady
 #   SITE_DOWN_TEST_WAIT_SECONDS   (—)     — skrocenie okna banera; TYLKO do testow
@@ -39,7 +44,19 @@ TICK_INTERVAL="${SITE_DOWN_TICK_INTERVAL:-30}"
 HEARTBEAT_INTERVAL="${SITE_DOWN_HEARTBEAT_INTERVAL:-60}"
 FLOOR_MINUTES="${SITE_DOWN_HEARTBEAT_FLOOR_MINUTES:-5}"
 
+BACKUP="${BACKUP:-}"
+
 export MINUTES SERVICE
+
+case "$BACKUP" in
+	"" | none) BACKUP_TARGET="" ;;
+	db) BACKUP_TARGET="db-backup" ;;
+	full) BACKUP_TARGET="backup" ;;
+	*)
+		echo "BLAD: BACKUP musi byc db albo full, nie '$BACKUP'." >&2
+		exit 2
+		;;
+esac
 
 START_TS="$(date +%s)"
 CUTOFF_TS=""
@@ -76,6 +93,22 @@ fmt_duration() {
 	else
 		printf '%d s' "$s"
 	fi
+}
+
+# Kopia zapasowa przed odcieciem. Kod wyjscia przechwytujemy PRZED `if` (patrz
+# uwaga przy `make pull`).
+run_backup() {
+	[ -n "$BACKUP_TARGET" ] || return 0
+	log "kopia zapasowa: make $BACKUP_TARGET"
+	local start rc
+	start="$(date +%s)"
+	"$MAKE" "$BACKUP_TARGET"
+	rc=$?
+	if [ "$rc" -ne 0 ]; then
+		log "BLAD: 'make $BACKUP_TARGET' zakonczony kodem $rc — PRZERYWAM przed odcieciem."
+		exit "$rc"
+	fi
+	log "kopia zapasowa OK ($(fmt_duration $(($(date +%s) - start))))"
 }
 
 # --- Heartbeat --------------------------------------------------------------
@@ -196,6 +229,10 @@ if [ "$SUPPORTED" -eq 1 ]; then
 	log_cont "deklarowany powrot:  $(fmt_time "$eta_ts")"
 	log_cont "regulacja z innego okna: make extend-site-down-warning MINUTES=+5"
 
+	# Kopia w oknie banera: uzytkownicy juz wiedza o przerwie, a baza jest
+	# kopiowana tuz przed migracjami. Petla nizej odczeka tylko reszte okna.
+	run_backup
+
 	while :; do
 		left=$((CUTOFF_TS - $(date +%s)))
 		[ "$left" -le 0 ] && break
@@ -206,6 +243,9 @@ if [ "$SUPPORTED" -eq 1 ]; then
 		[ "$left" -gt 0 ] && log "do odciecia $(fmt_duration "$left") ..."
 	done
 fi
+
+# Bez wsparcia banera kopia idzie tu, tuz przed odcieciem.
+[ "$SUPPORTED" -eq 1 ] || run_backup
 
 # --- FAZA 3: przerwa techniczna ---------------------------------------------
 
