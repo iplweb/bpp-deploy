@@ -1005,6 +1005,42 @@ test_pgbouncer_compose() {
     rm_rf_root "$cfg"
 }
 
+# Pula polaczen w procesie BPP (DJANGO_BPP_DB_POOL): tylko appserver, przez
+# BPP_APPSERVER_DB_POOL; denorm-queue nigdy (LISTEN na polaczeniu z puli).
+test_pula_polaczen_appserver() {
+    yellow "=== Test 11p: pula polaczen BPP tylko w appserverze ==="
+
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        skip_or_fail "docker niedostepny — pomijam render compose config"
+        return
+    fi
+
+    local cfg out app dq
+    cfg=$(mktemp -d)
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nDJANGO_BPP_DB_HOST=dbserver\nDJANGO_BPP_DB_PORT=5432\n' \
+        "$cfg" > "$cfg/.env"
+
+    if ! out="$(_render_compose "$cfg")"; then
+        fail "compose config nie wyrenderowal sie ($(tail -1 "$cfg/stderr.txt"))"
+        rm_rf_root "$cfg"; return
+    fi
+    app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
+    assert_svc_contains "appserver: pula domyslnie wylaczona" \
+        'DJANGO_BPP_DB_POOL: "false"' "$app"
+
+    # Operator wlacza pule — i (blednie) wpisuje tez DJANGO_BPP_DB_POOL do .env.
+    printf 'BPP_APPSERVER_DB_POOL=1\nDJANGO_BPP_DB_POOL=1\n' >> "$cfg/.env"
+    out="$(_render_compose "$cfg")"
+    app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
+    assert_svc_contains "BPP_APPSERVER_DB_POOL=1 -> pula w appserverze" \
+        'DJANGO_BPP_DB_POOL: "1"' "$app"
+    dq="$(svc_block denorm-queue <(printf '%s\n' "$out") || true)"
+    assert_svc_contains "denorm-queue: pula wylaczona mimo DJANGO_BPP_DB_POOL w .env" \
+        'DJANGO_BPP_DB_POOL: "false"' "$dq"
+
+    rm_rf_root "$cfg"
+}
+
 # ============================================================
 # TEST 11c: WAF — klikalny cross-filtr (regula / atak / IP / sciezka)
 # ============================================================
@@ -4445,6 +4481,7 @@ test_nginx_global_limits_wired
 test_nginx2root_guard
 test_waf_whoami_zakres
 test_pgbouncer_compose
+test_pula_polaczen_appserver
 test_external_sentinel_logs_in
 test_ofelia_restart_signals
 test_grobid_rozgrzewka

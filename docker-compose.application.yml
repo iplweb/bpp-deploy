@@ -102,6 +102,11 @@ services:
       # appserver bezposrednio do bazy.
       DJANGO_BPP_DB_HOST: ${BPP_APPSERVER_DB_HOST:-pgbouncer}
       DJANGO_BPP_DB_PORT: ${BPP_APPSERVER_DB_PORT:-6432}
+      # Pula polaczen z baza w procesie appservera (BPP z psycopg 3, od RC
+      # 2026-12). Tylko appserver: denorm-queue trzyma LISTEN na swoim
+      # polaczeniu, Celery nic na puli nie zyskuje. Rozmiar: DJANGO_BPP_DB_POOL_*
+      # w .env (bez puli nie dzialaja). Starszy obraz zmienna ignoruje.
+      DJANGO_BPP_DB_POOL: ${BPP_APPSERVER_DB_POOL:-false}
       # Kompilator motywów konfiguratora wyglądu (serwis `motyw-kompilator`
       # nizej). Gdy nie dziala, BPP degraduje sie lagodnie: konfigurator
       # proponuje zapisanie motywu zamiast zastosowania, stary motyw zostaje.
