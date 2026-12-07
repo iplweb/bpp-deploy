@@ -278,8 +278,10 @@ na stronach publicznych i w module redagowania przy pustym cache.
   `POSTGRESQL_CONF_jit_above_cost=5000000`. Domyślne 100 000 jest dla BPP za niskie,
   bo przeszacowane zwykłe zapytania przekraczają je bez trudu.
 
-**Jak mierzyć:** zbierz zapytania SQL z mierzonych stron i raportów, a potem każde
-odtwórz kilka razy z `SET jit = on` i `SET jit = off`. `EXPLAIN (ANALYZE)` przy
+**Jak mierzyć:** w BPP robi to komenda `manage.py pomiar_jit` (bpp, PR 1338;
+opis: `docs/deweloper/postgresql-jit.md` w repozytorium BPP). Zbiera zapytania SQL
+z typowych stron i raportów, a potem każde odtwarza kilka razy z `SET jit = on`
+i `SET jit = off`. `EXPLAIN (ANALYZE)` przy
 `jit = on` pokazuje w sekcji `JIT` czas samej kompilacji. Do tego mierz czas
 całych stron i raportów. Mierz na kopii bazy największego klienta, przy pustym
 cache i na wolnej maszynie.
