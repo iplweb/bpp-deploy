@@ -41,6 +41,25 @@ set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MAKE="${MAKE:-make}"
+
+# Ustawienia AUTOUPDATE_WARNING_MINUTES / AUTOUPDATE_DB_BACKUP czytamy z .env
+# w KAZDYM cyklu. Petla `make autoupdate` eksportuje .env tylko raz, przy
+# starcie, wiec bez tego zmiana w .env dzialalaby dopiero po restarcie sesji.
+# .env jest zrodlem prawdy: nadpisuje wartosci zamrozone w srodowisku petli.
+if [ -n "${BPP_CONFIGS_DIR:-}" ] && [ -f "$BPP_CONFIGS_DIR/.env" ]; then
+	while IFS='=' read -r _klucz _wartosc; do
+		case "$_klucz" in
+			AUTOUPDATE_WARNING_MINUTES | AUTOUPDATE_DB_BACKUP)
+				_wartosc="${_wartosc%\"}"
+				_wartosc="${_wartosc#\"}"
+				_wartosc="${_wartosc%\'}"
+				_wartosc="${_wartosc#\'}"
+				export "$_klucz=$_wartosc"
+				;;
+		esac
+	done <"$BPP_CONFIGS_DIR/.env"
+	unset _klucz _wartosc
+fi
 GIT="${GIT:-git}"
 DOCKER="${DOCKER:-docker}"
 LOCK_DIR="${AUTOUPDATE_LOCK_DIR:-$REPO_DIR/.autoupdate.lock.d}"

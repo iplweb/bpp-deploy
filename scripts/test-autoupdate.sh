@@ -281,6 +281,16 @@ AUTOUPDATE_WARNING_MINUTES=1 AUTOUPDATE_DB_BACKUP=1 MOCK_BACKUP_FAIL=1 MOCK_IMAG
 assert_not_deployed "ostrzezenie + backup pada -> brak make run"
 if [ "$RUN_EXIT" -ne 0 ]; then pass "ostrzezenie + backup pada -> exit != 0"; else fail "ostrzezenie + backup pada -> exit powinien byc != 0"; fi
 
+# 8b. Ustawienie z .env dziala od razu (czytane w kazdym cyklu), nawet gdy
+# srodowisko petli ma stara wartosc.
+CFG_TMP="$TEST_ROOT/cfg.$$"
+mkdir -p "$CFG_TMP"
+printf 'AUTOUPDATE_WARNING_MINUTES="1"\nINNA=x\n' >"$CFG_TMP/.env"
+export BPP_CONFIGS_DIR="$CFG_TMP"
+AUTOUPDATE_WARNING_MINUTES=0 MOCK_IMAGE_CHANGE=1 run_cycle
+unset BPP_CONFIGS_DIR
+if marker_has "make-pull"; then pass ".env w kazdym cyklu -> ostrzezenie z .env"; else fail ".env w kazdym cyklu -> ostrzezenie z .env nie zadzialalo"; fi
+
 # 9. Odtagowany obraz ("none -> ID") NIE jest nowsza wersja.
 #
 # REGRESJA Z PRODUKCJI (2026-08-05). `mcuadros/ofelia:0.3.21` gubil tag po
