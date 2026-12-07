@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Ręcznie (Actions → CI → Run workflow): także testy na macOS i Windows.
+  workflow_dispatch:
 
 jobs:
   test:
@@ -122,8 +124,13 @@ jobs:
       - name: Pipeline logow Alloy
         run: ./scripts/test-alloy.sh
 
+  # macOS i Windows nie są platformami produkcyjnymi BPP (serwery: Linux), a te
+  # joby trwają po kilka minut i bywały czerwone z powodu samych testów. Lecą
+  # tylko z ręcznego uruchomienia (workflow_dispatch) — warto je odpalić przed
+  # zmianą w skryptach instalacji, ścieżkach lub Makefile.
   test-windows:
     name: Testy Makefile (Windows)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
 
     steps:
@@ -157,6 +164,7 @@ jobs:
 
   test-macos:
     name: Testy Makefile (macOS)
+    if: github.event_name == 'workflow_dispatch'  # patrz komentarz przy test-windows
     runs-on: macos-latest
 
     steps:
