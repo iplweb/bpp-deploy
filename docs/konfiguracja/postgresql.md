@@ -207,6 +207,85 @@ Hosty, na których działała wczesna wersja tej funkcji (blok
 `make up` albo `make db-autotune` przenosi blok do `postgresql/autotune.env` i usuwa go
 z `.env` (wypisuje to).
 
+## JIT wyłączony {#jit}
+
+Od grudnia 2026 baza BPP działa z **`jit = off`**. Kontener `dbserver` dopisuje to
+na **początku** `/postgresql_optimized.conf` (`dbserver/docker-entrypoint-autotune.sh`),
+a `make db-autotune-external` drukuje `jit = off` w gotowcu dla bazy zewnętrznej.
+
+**Dlaczego.** JIT (kompilacja zapytania do kodu maszynowego przez LLVM) opłaca się
+przy zapytaniach analitycznych liczonych w sekundach. PostgreSQL włącza go, gdy
+*szacowany* koszt zapytania przekroczy `jit_above_cost` (domyślnie 100 000). Zapytania
+BPP trwają zwykle kilkadziesiąt milisekund, ale planer potrafi ich koszt mocno
+przeszacować. Wtedy sama kompilacja trwa dłużej niż wykonanie.
+
+Pomiar na kopii bazy UMLub (grudzień 2026, PostgreSQL 18, pusty cache):
+
+| Strona / raport | Bez JIT | Z JIT |
+|---|---|---|
+| Lista autorów | 234 ms | 467 ms |
+| Strona autora (1447 prac), jednostki, źródła, rok | bez różnicy (±2%) | |
+| Admin: wyszukiwanie autora, listy publikacji | bez różnicy | |
+| Raport ewaluacji 2022–2025 | 4,9 s | 5,0 s |
+| Raport slotów uczelni (zadanie Celery) | 7,9 s | 7,9 s |
+
+JIT włączył się tylko w dwóch zapytaniach listy autorów (literki alfabetu i liczba
+autorów): ok. 90 ms pracy plus 110–120 ms kompilacji. W raportach nie włączył się
+ani razu: raport ewaluacji ma zapytanie trwające 2 s, ale z szacowanym kosztem
+poniżej progu, a raport slotów to tysiące małych zapytań. Nie znalazł się żaden
+przypadek, w którym JIT by pomógł.
+
+**Kiedy zaczyna działać.** Plik konfiguracji powstaje przy starcie kontenera.
+Zmiana `dbserver/docker-entrypoint-autotune.sh` zmienia sumę `BPP_INFRA_FILES_HASH`
+(`scripts/infra-files-hash.sh`), więc najbliższe `make up` po `git pull` odtwarza
+`dbserver`, a baza na kilka sekund się restartuje. Na hostach z `make autoupdate`
+dzieje się to samo, gdy tylko zmiana trafi do `main`. Sprawdzenie:
+
+```bash
+docker compose exec dbserver psql -U "$DJANGO_BPP_DB_USER" -d "$DJANGO_BPP_DB_NAME" -Atc 'SHOW jit'
+```
+
+Nie ustawiaj tego przez `ALTER SYSTEM`. Wpis w `postgresql.auto.conf` wygrywa z
+plikiem konfiguracji na zawsze, więc późniejsze `POSTGRESQL_CONF_jit` przestałoby działać.
+
+**Włączenie z powrotem na jednym serwerze:** `POSTGRESQL_CONF_jit=on` w
+`$BPP_CONFIGS_DIR/.env` i restart `dbserver`. Wpis z `.env` trafia niżej w pliku
+i wygrywa. Pusta wartość (`POSTGRESQL_CONF_jit=`) **nie** włącza JIT: oznacza
+„brak nadpisania”, czyli zostaje `off`.
+
+### Kiedy wrócić do JIT
+
+Pomiar powtórz, gdy zajdzie któraś z tych zmian:
+
+1. **Nowa wersja główna PostgreSQL** (np. 16 → 18 na serwerach klientów). Zmieniają
+   się wtedy planer, szacunki kosztów i sam JIT.
+2. **Nowy ciężki raport lub zadanie liczone jednym dużym zapytaniem SQL**:
+   agregaty po całej bibliografii, przepisanie ewaluacji albo raportu slotów na
+   SQL zbiorczy, widoki zmaterializowane, eksporty liczone w bazie. JIT pomaga tam,
+   gdzie jedno zapytanie przez sekundy liczy wyrażenia na milionach wierszy.
+3. **Klient wielokrotnie większy od UMLub** (rząd wielkości więcej rekordów lub
+   autorów).
+
+**Warunek włączenia:** zmierzony zysk co najmniej 20% czasu całej operacji, na którą
+ktoś czeka (strona, raport, zadanie), i przy tym brak pogorszenia o więcej niż 10%
+na stronach publicznych i w module redagowania przy pustym cache.
+
+**Jak włączać:**
+
+- **Najpierw punktowo w kodzie BPP:** `SET LOCAL jit = on` w transakcji tego
+  jednego raportu lub zadania, któremu JIT pomaga. Reszta zostaje bez JIT.
+- **Globalnie tylko z wysokim progiem**, np. `POSTGRESQL_CONF_jit=on` razem z
+  `POSTGRESQL_CONF_jit_above_cost=5000000`. Domyślne 100 000 jest dla BPP za niskie,
+  bo przeszacowane zwykłe zapytania przekraczają je bez trudu.
+
+**Jak mierzyć:** w BPP robi to komenda `manage.py pomiar_jit` (bpp, PR 1338;
+opis: `docs/deweloper/postgresql-jit.md` w repozytorium BPP). Zbiera zapytania SQL
+z typowych stron i raportów, a potem każde odtwarza kilka razy z `SET jit = on`
+i `SET jit = off`. `EXPLAIN (ANALYZE)` przy
+`jit = on` pokazuje w sekcji `JIT` czas samej kompilacji. Do tego mierz czas
+całych stron i raportów. Mierz na kopii bazy największego klienta, przy pustym
+cache i na wolnej maszynie.
+
 ## Minor upgrade (ten sam major, np. 16.13 → 16.14)
 
 Format PGDATA jest binarnie kompatybilny w obrębie tego samego majora, więc wystarczy

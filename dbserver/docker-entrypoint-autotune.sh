@@ -55,6 +55,19 @@ else
   fi
 fi
 
+# Ustawienia BPP niezalezne od sprzetu — na POCZATKU pliku: w postgresql.conf
+# wygrywa ostatnie wystapienie parametru, wiec POSTGRESQL_CONF_<nazwa> z .env
+# (nizej w pliku) dalej je nadpisuje, np. POSTGRESQL_CONF_jit=on.
+#   jit = off — JIT kompiluje zapytania BPP dluzej, niz one sie wykonuja
+#   (lista autorow: 234 -> 467 ms), a w zadnym zmierzonym raporcie nie pomogl.
+#   Pomiary i warunki powrotu: docs/konfiguracja/postgresql.md#jit
+{
+  echo "# BPP: ustawienia niezalezne od sprzetu (docs/konfiguracja/postgresql.md#jit)"
+  echo "jit = off"
+  cat /postgresql_optimized.conf
+} > /postgresql_optimized.conf.tmp
+mv /postgresql_optimized.conf.tmp /postgresql_optimized.conf
+
 # Na tym etapie NIE ma potrzeby restartu serwera PostgreSQL, ponieważ zatrzymała go procedura
 # stop_tempserver z docker-ensure-initdb/docker-entrypoint. Zatem, wystartuj wszystko normalnie
 # z parametrami takimi, jak przekazane:

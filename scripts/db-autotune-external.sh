@@ -112,6 +112,9 @@ CONF="$(POSTGRESQL_UNSAFE_BUT_FAST='' dbtune_autotune_lines "$RAM_MB" "$CPU" "$A
 if [ -n "$DISK_KLASA" ]; then
     CONF="$(dbtune_merge_lines "$CONF" "$(dbtune_disk_settings "$DISK_KLASA")")"
 fi
+# To samo, co baza w Dockerze dostaje z dbserver/docker-entrypoint-autotune.sh:
+# JIT wylaczony (docs/konfiguracja/postgresql.md#jit).
+CONF="$(dbtune_merge_lines "$CONF" "jit = off")"
 
 if [ "$RAM_MB" -ge 1024 ] && [ $((RAM_MB % 1024)) -eq 0 ]; then
     RAM_OPIS="$((RAM_MB / 1024)) GB"
