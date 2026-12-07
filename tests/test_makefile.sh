@@ -900,10 +900,16 @@ test_grobid_rozgrzewka() {
     fi
     assert_svc_contains "grobid: healthcheck uruchamia skrypt rozgrzewki" \
         '/opt/bpp/healthcheck.sh' "$svc"
-    assert_svc_contains "grobid: mount skryptu healthchecku" \
-        'source: '"$REPO_DIR"'/grobid/healthcheck.sh' "$svc"
-    assert_svc_contains "grobid: mount PDF-u rozgrzewki" \
-        'source: '"$REPO_DIR"'/grobid/rozgrzewka.pdf' "$svc"
+    # Separator w `source:` zalezy od hosta: na Windows Compose renderuje
+    # `D:\...\grobid\healthcheck.sh` — wzorzec przyjmuje oba (jak ssl-fix-chain).
+    local plik
+    for plik in healthcheck.sh rozgrzewka.pdf; do
+        if printf '%s\n' "$svc" | grep -Eq 'source: .*[/\\]grobid[/\\]'"${plik//./\\.}"'$'; then
+            pass "grobid: mount $plik"
+        else
+            fail "grobid: mount $plik (brak 'source: .../grobid/$plik' w bloku serwisu)"
+        fi
+    done
     if printf '%s\n' "$svc" | grep -q 'autoheal'; then
         fail "grobid: ma label autoheal — nieudana rozgrzewka krecilaby restarty"
     else
