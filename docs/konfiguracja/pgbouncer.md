@@ -37,6 +37,7 @@ w obu trybach. Logowanie tym samym kontem co dotąd
 |---|---|---|
 | `BPP_APPSERVER_DB_HOST` | `pgbouncer` | dokąd łączy się appserver |
 | `BPP_APPSERVER_DB_PORT` | `6432` | port dla powyższego |
+| `BPP_APPSERVER_DB_POOL` | `false` | [pula połączeń w procesie appservera](#pula-polaczen-w-procesie-appservera) |
 | `PGBOUNCER_POOL_SIZE` | `80`, obniżane przez [budżet](#budzet-polaczen) | maks. połączeń pgbouncera do bazy |
 | `PGBOUNCER_MAX_CLIENT_CONN` | `1000` | maks. połączeń appservera do pgbouncera |
 | `PGBOUNCER_IDLE_SESSION_TIMEOUT` | `600` | po ilu sekundach bezczynności PostgreSQL zamyka sesję z puli, a pgbouncer zwalnia jej miejsce (`idle_session_timeout` na backendach puli; `0` = nigdy); chroni pulę przed sesjami, które appserver zgubił |
@@ -53,6 +54,30 @@ BPP_APPSERVER_DB_PORT=5432
 ```
 
 potem `make up`. Usługa `pgbouncer` dalej działa i dalej musi być zdrowa.
+
+## Pula połączeń w procesie appservera
+
+BPP z psycopg 3 (od RC z grudnia 2026) potrafi trzymać otwarte połączenia
+z bazą w puli wewnątrz procesu appservera. Żądanie nie loguje się wtedy do
+pgbouncera od nowa (na produkcji ok. 9 ms na żądaniu, głównie SCRAM).
+
+```
+BPP_APPSERVER_DB_POOL=1
+```
+
+potem `docker compose up -d --no-deps appserver`. Tylko appserver:
+`denorm-queue` ma pulę wyłączoną na sztywno (trzyma `LISTEN` na swoim
+połączeniu), pozostałe serwisy jej nie dostają. **Nie** wpisuj
+`DJANGO_BPP_DB_POOL` wprost do `.env` — dostałyby ją wszystkie serwisy.
+
+Rozmiar puli: `DJANGO_BPP_DB_POOL_MIN_SIZE` (domyślnie 2),
+`DJANGO_BPP_DB_POOL_MAX_SIZE` (10), `DJANGO_BPP_DB_POOL_TIMEOUT` (10 s),
+`DJANGO_BPP_DB_POOL_MAX_LIFETIME` (3600 s) — bez puli nic nie robią.
+W trybie `session` każde połączenie z puli zajmuje jedno miejsce w puli
+pgbouncera: `MAX_SIZE` × liczba procesów appservera musi zmieścić się
+w `PGBOUNCER_POOL_SIZE` razem z resztą ruchu appservera.
+
+Obraz BPP starszy niż wersja z psycopg 3 zmienną ignoruje.
 
 ## Pula a `max_connections`
 
