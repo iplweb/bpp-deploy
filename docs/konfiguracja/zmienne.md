@@ -10,7 +10,8 @@ powiadomienia, katalog backupów, widgety Freshdesk. Zebrane są w jednym rejest
   w `.env` jeszcze nie ma, np. po aktualizacji, która dodała nową zmienną,
 - **`make configure`**: menu grup do przejrzenia i zmiany wartości,
 - **`make config-check`** i **`make doctor`** (pozycja *config*): sprawdzają, czy wartości są
-  poprawne (e-mail wygląda jak e-mail, ID widgetu jest liczbą itd.) i ostrzegają przed
+  poprawne (e-mail wygląda jak e-mail, ID widgetu jest liczbą itd.), zgłaszają błąd przy
+  [braku serwera pocztowego](#email-url) i ostrzegają przed
   [niezgodną polityką haseł](#polityka-hasel),
 - tabela niżej na tej stronie, generowana z rejestru.
 
@@ -74,6 +75,21 @@ można tylko w `make configure`.
 to komentarz, a `$` to składnia) i skrypty. Dlatego kreator nie przyjmuje w wartościach
 `$`, `#`, cudzysłowów, `\` ani `` ` ``. Sekrety mogą zawierać tylko litery, cyfry
 i `. _ ~ + / = -`.
+
+## Błąd: brak serwera pocztowego (`EMAIL_URL`) {#email-url}
+
+Bez `EMAIL_URL` w `.env` BPP wysyła pocztę na `smtp://127.0.0.1:25` **wewnątrz kontenera**,
+gdzie nie ma serwera SMTP. Żaden e-mail nie wychodzi: powiadomienia o zgłoszeniach
+publikacji, reset hasła, raporty, maile do administratorów. W logach nie ma przy tym nic,
+co ktoś by zauważył.
+
+Dlatego `make config-check` i `make doctor` (pozycja *config*) kończą się **błędem**, gdy
+`EMAIL_URL` jest pusty albo wskazuje na `127.0.0.1`/`localhost`, a `make test-email`
+w ogóle nie próbuje wysyłać. Deployu (`make up`, `make run`) to nie blokuje.
+
+Ustawienia poczty (także osobny nadawca i serwer dla każdej uczelni w instalacji
+wielouczelnianej, `EMAIL_URL_<SKRÓT>`) opisuje dokumentacja BPP:
+[Poczta wychodząca](https://iplweb.github.io/bpp/administrator/zaawansowane/#poczta-wychodzaca).
 
 ## Ostrzeżenie: niezgodna polityka haseł {#polityka-hasel}
 
