@@ -87,6 +87,19 @@ if [ "$TRYB" = sprawdz ]; then
 			bledy=$((bledy + 1))
 		fi
 	done < <(rej_wiersze)
+	# Poczta wychodzaca BPP. Bez EMAIL_URL BPP wysyla na smtp://127.0.0.1:25
+	# wewnatrz kontenera, gdzie nie ma serwera SMTP: zaden mail (powiadomienia
+	# o zgloszeniach, reset hasla, raporty) nie wychodzi, a w logach nie widac
+	# bledu, ktory ktos by zauwazyl (zdarzylo sie na produkcji w 2026). To blad, nie ostrzezenie.
+	email_url="$(rej_env_get EMAIL_URL)"
+	case "$email_url" in
+		"")
+			echo "  ✗ EMAIL_URL: brak — BPP nie wysle zadnego e-maila (domyslnie smtp://127.0.0.1:25 w kontenerze, gdzie nie ma serwera SMTP). Ustaw serwer pocztowy, np. EMAIL_URL=smtp+tls://smtp.example.pl:587 — https://iplweb.github.io/bpp/administrator/zaawansowane/#poczta-wychodzaca"
+			bledy=$((bledy + 1)) ;;
+		*://127.0.0.1*|*://localhost*|*@127.0.0.1*|*@localhost*)
+			echo "  ✗ EMAIL_URL=$(rej_pokaz sekret "$email_url"): wskazuje na localhost — w kontenerze appservera nie ma serwera SMTP, maile nie wyjda"
+			bledy=$((bledy + 1)) ;;
+	esac
 	if [ "$bledy" -gt 0 ]; then
 		echo "Zmienne operatora: ${bledy} z bledna wartoscia w ${REJ_ENV} — popraw: make configure"
 		exit 1

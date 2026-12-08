@@ -2531,6 +2531,45 @@ _rlc_access() {  # ile_linii status upstream_time [minuta]
     }'
 }
 
+# Bez EMAIL_URL BPP wysyla na 127.0.0.1:25
+# w kontenerze, gdzie nie ma SMTP — na jednej instalacji maile nie wychodzily miesiacami, bez
+# widocznego bledu. config-check / doctor maja to zglaszac jako BLAD.
+test_config_check_email_url() {
+    yellow "=== Test: config-check — brak EMAIL_URL to blad ==="
+    local cfg out sc="$REPO_DIR/scripts/configure.sh"
+    cfg="$(mktemp -d)"
+
+    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\n' > "$cfg/.env"
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
+        fail "email: config-check przepuscil brak EMAIL_URL"
+    else
+        _diag_ma "email: brak EMAIL_URL nazwany wprost" 'EMAIL_URL: brak' "$out"
+    fi
+
+    printf 'EMAIL_URL=\n' >> "$cfg/.env"
+    if BPP_CONFIGS_DIR="$cfg" bash "$sc" --check >/dev/null 2>&1; then
+        fail "email: config-check przepuscil pusty EMAIL_URL"
+    else
+        pass "email: pusty EMAIL_URL to blad"
+    fi
+
+    sed -i.bak 's|^EMAIL_URL=.*|EMAIL_URL=smtp://127.0.0.1:25|' "$cfg/.env"
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
+        fail "email: config-check przepuscil EMAIL_URL na localhost"
+    else
+        _diag_ma "email: localhost wskazany" 'EMAIL_URL=.*localhost' "$out"
+        _diag_nie_ma "email: haslo z EMAIL_URL nie wycieka na ekran" 'smtp://127' "$out"
+    fi
+
+    sed -i.bak 's|^EMAIL_URL=.*|EMAIL_URL=smtp+tls://smtp-relay.gmail.com:587|' "$cfg/.env"
+    if BPP_CONFIGS_DIR="$cfg" bash "$sc" --check >/dev/null 2>&1; then
+        pass "email: poprawny EMAIL_URL przechodzi"
+    else
+        fail "email: config-check odrzucil poprawny EMAIL_URL"
+    fi
+    rm -rf "$cfg"
+}
+
 # BPP od 2026.10 (iplweb/bpp#892): haslo min. 15 znakow, bez cyklicznej
 # zmiany. Stare ustawienia w .env instalacji (rotacja, krotsza dlugosc)
 # po cichu by te polityke cofnely — config-check i make up maja ostrzec,
@@ -2540,7 +2579,7 @@ test_ostrzezenie_polityki_hasel() {
     local cfg out sc="$REPO_DIR/scripts/configure.sh"
 
     cfg="$(mktemp -d)"
-    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\n' > "$cfg/.env"
+    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\nEMAIL_URL=smtp+tls://smtp.example.pl:587\n' > "$cfg/.env"
     out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)" || true
     _diag_nie_ma "hasla: brak ostrzezenia bez zmiennych hasel" 'polityka hasel' "$out"
 
@@ -2607,7 +2646,7 @@ test_configure_registry() {
 
     # --- make up na starej instalacji: brakuje tylko Freshdeska, Enter x3 -> decyzja zapisana
     cfg="$(mktemp -d)"
-    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\nDJANGO_BPP_SLACK_WEBHOOK=\nROLLBAR_ACCESS_TOKEN=\nDJANGO_BPP_HEALTHCHECKS_PING_KEY=\nDJANGO_BPP_GOOGLE_ANALYTICS_PROPERTY_ID=\nDJANGO_BPP_GOOGLE_VERIFICATION_CODE=\nDJANGO_BPP_HOST_BACKUP_DIR=/srv/b' > "$cfg/.env"
+    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\nEMAIL_URL=smtp+tls://smtp.example.pl:587\nDJANGO_BPP_SLACK_WEBHOOK=\nROLLBAR_ACCESS_TOKEN=\nDJANGO_BPP_HEALTHCHECKS_PING_KEY=\nDJANGO_BPP_GOOGLE_ANALYTICS_PROPERTY_ID=\nDJANGO_BPP_GOOGLE_VERIFICATION_CODE=\nDJANGO_BPP_HOST_BACKUP_DIR=/srv/b' > "$cfg/.env"
     chmod 600 "$cfg/.env"
     # GNU najpierw: GNU `stat -f` NIE zawodzi (to statystyki systemu plikow),
     # wiec fallback na BSD musi isc w druga strone. Porownujemy tryb przed/po
@@ -2707,6 +2746,7 @@ test_configure_registry() {
     _diag_ma "rejestr: --init: swieza instalacja dostaje DJANGO_BPP_BACKUP_ENABLED=1" '^DJANGO_BPP_BACKUP_ENABLED=1$' "$env"
     # Wartosc wpisana przed przejsciem na 1/0 (`nie`) nadal przechodzi config-check.
     sed -i.bak 's/^DJANGO_BPP_BACKUP_ENABLED=.*/DJANGO_BPP_BACKUP_ENABLED=nie/' "$cfg/.env"
+    printf 'EMAIL_URL=smtp+tls://smtp.example.pl:587\n' >> "$cfg/.env"  # brak EMAIL_URL to osobny blad (test_config_check_email_url)
     if BPP_CONFIGS_DIR="$cfg" bash "$sc" --check >/dev/null 2>&1; then
         pass "rejestr: config-check akceptuje DJANGO_BPP_BACKUP_ENABLED=nie (stary zapis)"
     else
@@ -4514,6 +4554,7 @@ test_helper_image
 test_diag_db_commands
 test_configure_rate_limits
 test_configure_registry
+test_config_check_email_url
 test_ostrzezenie_polityki_hasel
 test_config_backup_script
 test_restore_config

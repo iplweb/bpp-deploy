@@ -32,6 +32,11 @@ test-email:
 		echo "DJANGO_BPP_ADMIN_EMAIL nie jest ustawiony. Ustaw go w $(BPP_CONFIGS_DIR)/.env"; \
 		exit 1; \
 	fi
+	@if [ -z "$(EMAIL_URL)" ]; then \
+		echo "BLAD: EMAIL_URL nie jest ustawiony w $(BPP_CONFIGS_DIR)/.env — BPP nie wysle zadnego e-maila"; \
+		echo "(domyslnie smtp://127.0.0.1:25 w kontenerze, gdzie nie ma serwera SMTP). Zobacz: make config-check"; \
+		exit 1; \
+	fi
 	docker compose exec appserver python src/manage.py sendtestemail $(DJANGO_BPP_ADMIN_EMAIL)
 	docker compose exec appserver python src/manage.py sendtesttemplatedemail $(DJANGO_BPP_ADMIN_EMAIL)
 
