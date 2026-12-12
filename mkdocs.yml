@@ -97,6 +97,7 @@ nav:
       - Baza zewnętrzna: konfiguracja/baza-zewnetrzna.md
       - pgbouncer (pula połączeń): konfiguracja/pgbouncer.md
   - Eksploatacja:
+      - Dokumentacja eksploatacyjna (przekazanie opieki): eksploatacja/dokumentacja-eksploatacyjna.md
       - Najważniejsze komendy: eksploatacja/komendy.md
       - Aktualizacje i wersje obrazów: eksploatacja/aktualizacje.md
       - Przerwa techniczna z ostrzeżeniem: eksploatacja/przerwa-techniczna.md

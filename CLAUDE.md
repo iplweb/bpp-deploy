@@ -38,6 +38,7 @@ Operator topics and their canonical pages:
 - Make commands: `docs/eksploatacja/komendy.md`
 - Planned-downtime deploys (`run-with-warning`): `docs/eksploatacja/przerwa-techniczna.md`
 - Backups / server migration: `docs/eksploatacja/backup-i-rclone.md`, `docs/eksploatacja/przenosiny-serwera.md`
+- Handover / operations document (contract „dokumentacja eksploatacyjna”, summary of architecture + updates + backups + restore, client-annex template — **no client data here, the annex lives outside the repo**): `docs/eksploatacja/dokumentacja-eksploatacyjna.md`
 - Monitoring / logging / slow queries: `docs/monitoring/*`
 - Services / healthchecks / Ofelia jobs: `docs/architektura/*`
 - Rate limiting (nginx, per-tier `limit_req`): `docs/architektura/rate-limiting.md`

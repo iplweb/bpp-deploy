@@ -29,6 +29,11 @@ repozytorium [iplweb/bpp](https://github.com/iplweb/bpp) i wewnątrz obrazów `i
 
     Komendy `make`, baza danych, backupy, przenosiny serwera na inną maszynę, wydania.
 
+-   :material-file-document-check: **[Dokumentacja eksploatacyjna](eksploatacja/dokumentacja-eksploatacyjna.md)**
+
+    Jeden samodzielny dokument do przekazania opieki: architektura, aktualizacje, kopie,
+    odtworzenie na czystej maszynie, przejęcie przez inny podmiot, szablon załącznika klienta.
+
 -   :material-chart-line: **[Monitoring i logi](monitoring/przeglad.md)**
 
     Netdata, Loki, Grafana, Alloy, Dozzle, alerty na telefon i monitoring wolnych zapytań.

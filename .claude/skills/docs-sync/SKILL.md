@@ -49,7 +49,8 @@ Make a TodoWrite item per applicable row before you start editing.
 | An **env var** (name, default, semantics) | The topic page in `docs/` that documents it; `CLAUDE.md` backwards-compat section **if** it's a rename (fallback + init-configs migration are mandatory — see below); README only if first-run-relevant |
 | A **service** (added/removed in `docker-compose.*.yml`) | `docs/architektura/uslugi.md`, relevant `docs/monitoring/*` or `docs/architektura/*`; add `logging: *default-logging` to the service (see CLAUDE.md logging note) |
 | **SSL** flow (manual/Let's Encrypt) | `docs/konfiguracja/ssl.md`; README first-run SSL snippet (synced pair) |
-| **Backup / rclone / restore** | `docs/eksploatacja/backup-i-rclone.md`, `docs/eksploatacja/przenosiny-serwera.md` |
+| **Backup / rclone / restore** | `docs/eksploatacja/backup-i-rclone.md`, `docs/eksploatacja/przenosiny-serwera.md`, summary in `docs/eksploatacja/dokumentacja-eksploatacyjna.md` (§9–11) |
+| **Update flow, services, ports, volumes, critical `.env` vars** | the topic page **and** its summary in `docs/eksploatacja/dokumentacja-eksploatacyjna.md` (handover doc given to clients — must stay true) |
 | **PostgreSQL** version/upgrade flow | `docs/konfiguracja/postgresql.md` |
 | **Monitoring** (Netdata/Loki/Grafana/Alloy, dashboards, alerts) | `docs/monitoring/*` |
 | **Scheduled jobs / nightly restarts** (Ofelia labels) | `docs/architektura/zadania-ofelia.md` |

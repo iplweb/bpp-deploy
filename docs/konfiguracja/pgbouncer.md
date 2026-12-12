@@ -55,7 +55,7 @@ BPP_APPSERVER_DB_PORT=5432
 
 potem `make up`. Usługa `pgbouncer` dalej działa i dalej musi być zdrowa.
 
-## Pula połączeń w procesie appservera
+## Pula połączeń w procesie appservera {#pula-polaczen-w-procesie-appservera}
 
 BPP z psycopg 3 (od RC z grudnia 2026) potrafi trzymać otwarte połączenia
 z bazą w puli wewnątrz procesu appservera. Żądanie nie loguje się wtedy do
