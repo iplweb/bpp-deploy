@@ -84,6 +84,10 @@ czy wprost do bazy. Żądanie ponad ten sufit czeka na wolne połączenie
 `DJANGO_BPP_DB_POOL_TIMEOUT` (10 s) i kończy się błędem 500 (`PoolTimeout`).
 Dlatego przy włączonej puli [budżet połączeń](#budzet-polaczen) obniża limit
 nginksa do rozmiaru puli: nadmiar dostaje od razu 429, a nie 500 po 10 s.
+Otwarte WebSockety (`/asgi/notifications/`, także od botów) nie zajmują
+miejsc w tym limicie — nginx nie liczy żądań z nagłówkiem `Upgrade`
+([limit globalny](../architektura/rate-limiting.md#limit-globalny)), więc
+nawet niski sufit (10) nie zostanie zjedzony przez karty z powiadomieniami.
 
 Incydent z 13.12.2026 (UP Lublin): appserver wprost do bazy z pulą
 `2 × 10 = 20`, nginx wpuszczał 60 żądań naraz. Przy zalewie scrapera ok. 40
