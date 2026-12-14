@@ -18,6 +18,16 @@
 #   rezerwa         = max(40, 20 + 3/4 x rdzenie)   (jak pgbouncer/entrypoint.sh)
 #   pula            = min(PGBOUNCER_POOL_SIZE|80, max(10, max_connections - rezerwa))
 #   nginx naraz     = min(BPP_NGINX_GLOBAL_CONN|60, pula)
+#   pula appservera = WEB_CONCURRENCY|1 x DJANGO_BPP_DB_POOL_MAX_SIZE|10
+#                     (tylko gdy BPP_APPSERVER_DB_POOL wlaczone)
+#   nginx naraz     = min(powyzsze, pula appservera)
+#
+# Pula w procesie appservera (BPP_APPSERVER_DB_POOL=1) to osobny sufit:
+# appserver ma najwyzej WEB_CONCURRENCY x MAX_SIZE polaczen, niezaleznie od
+# tego, czy idzie przez pgbouncer, czy wprost do bazy (BPP_APPSERVER_DB_HOST).
+# Zadanie ponad ten sufit czeka na wolne polaczenie DJANGO_BPP_DB_POOL_TIMEOUT
+# (10 s) i dostaje 500 (PoolTimeout) — incydent UP Lublin 13.12.2026: nginx
+# wpuszczal 60 naraz, pula miala 20 (2 x 10), 73 bledy PoolTimeout.
 #
 # RAM bazy: tryb lokalny — DBSERVER_MEM_LIMIT x POSTGRESQL_RAM_PERCENT (jak
 # autotune w kontenerze; POSTGRESQL_RAM_THIS_MUCH_GB wygrywa), tryb external —
@@ -161,6 +171,24 @@ REZERWA=$(( 20 + (3 * RDZENIE + 3) / 4 ))
 JAWNA_PULA="$(liczba "$(get PGBOUNCER_POOL_SIZE)")"
 JAWNY_CONN="$(liczba "$(get BPP_NGINX_GLOBAL_CONN)")"
 
+# Pula w procesie appservera (docker-compose.application.yml:
+# DJANGO_BPP_DB_POOL=${BPP_APPSERVER_DB_POOL:-false}). Prawda jak env.bool
+# w BPP: true/on/ok/y/yes/1, bez wzgledu na wielkosc liter.
+PULA_APP_WL=0
+case "$(get BPP_APPSERVER_DB_POOL | tr '[:upper:]' '[:lower:]')" in
+    true|on|ok|y|yes|1) PULA_APP_WL=1 ;;
+esac
+APP_HOST="$(get BPP_APPSERVER_DB_HOST)"; APP_HOST="${APP_HOST:-pgbouncer}"
+APP_PRZEZ_PGBOUNCER=0
+[ "$APP_HOST" = "pgbouncer" ] && APP_PRZEZ_PGBOUNCER=1
+APP_PROCESY="$(liczba "$(get WEB_CONCURRENCY)")"
+[ -n "$APP_PROCESY" ] && [ "$APP_PROCESY" -ge 1 ] || APP_PROCESY=1        # domyslne obrazu BPP
+APP_MAX="$(liczba "$(get DJANGO_BPP_DB_POOL_MAX_SIZE)")"
+[ -n "$APP_MAX" ] && [ "$APP_MAX" -ge 1 ] || APP_MAX=10                    # domyslne BPP
+APP_TIMEOUT="$(liczba "$(get DJANGO_BPP_DB_POOL_TIMEOUT)")"; APP_TIMEOUT="${APP_TIMEOUT:-10}"
+PULA_APP=""
+[ "$PULA_APP_WL" -eq 1 ] && PULA_APP=$(( APP_PROCESY * APP_MAX ))
+
 BUDZET_PULA=""
 BUDZET_CONN=""
 if [ -n "$MAXC" ]; then
@@ -169,6 +197,12 @@ if [ -n "$MAXC" ]; then
     [ "$_limit" -lt "$BUDZET_PULA" ] && BUDZET_PULA=$_limit
     BUDZET_CONN=$DOMYSLNY_NGINX_CONN
     [ "$BUDZET_PULA" -lt "$BUDZET_CONN" ] && BUDZET_CONN=$BUDZET_PULA
+fi
+# Pula appservera obniza nginx takze bez znanego RAM-u bazy (baza zewnetrzna
+# bez BPP_DB_RAM) — jej rozmiar znamy z .env.
+if [ -n "$PULA_APP" ]; then
+    BUDZET_CONN="${BUDZET_CONN:-$DOMYSLNY_NGINX_CONN}"
+    [ "$PULA_APP" -lt "$BUDZET_CONN" ] && BUDZET_CONN=$PULA_APP
 fi
 
 # Co faktycznie zadziala (kolejnosc jak w kontenerach: jawna > budzet > domyslna)
@@ -180,7 +214,17 @@ OSTRZEZENIA=()
 if [ -n "$BUDZET_PULA" ] && [ -n "$JAWNA_PULA" ] && [ "$JAWNA_PULA" -gt "$BUDZET_PULA" ]; then
     OSTRZEZENIA+=("PGBOUNCER_POOL_SIZE=$JAWNA_PULA przekracza budzet $BUDZET_PULA — pgbouncer przytnie pule przy starcie, jesli baza ma mniej max_connections.")
 fi
-if [ "$EF_CONN" -gt 0 ] && [ "$EF_CONN" -gt "$EF_PULA" ]; then
+if [ -n "$PULA_APP" ] && [ "$EF_CONN" -gt 0 ] && [ "$EF_CONN" -gt "$PULA_APP" ]; then
+    OSTRZEZENIA+=("nginx wpuszcza $EF_CONN zadan naraz, a pula w procesie appservera ma $PULA_APP polaczen (WEB_CONCURRENCY $APP_PROCESY x DJANGO_BPP_DB_POOL_MAX_SIZE $APP_MAX) — nadmiar czeka do $APP_TIMEOUT s (DJANGO_BPP_DB_POOL_TIMEOUT) i dostaje 500 (PoolTimeout) zamiast 429. Usun BPP_NGINX_GLOBAL_CONN z .env albo ustaw <= $PULA_APP.")
+fi
+if [ -n "$PULA_APP" ] && [ "$APP_PRZEZ_PGBOUNCER" -eq 0 ] && [ -n "$MAXC" ] && [ "$PULA_APP" -gt $(( MAXC - REZERWA )) ]; then
+    OSTRZEZENIA+=("pula w procesie appservera ($PULA_APP polaczen wprost do bazy) nie miesci sie w max_connections $MAXC minus rezerwa $REZERWA — przy pelnym obciazeniu baza odpowie 'too many clients'. Obniz WEB_CONCURRENCY albo DJANGO_BPP_DB_POOL_MAX_SIZE, albo podnies RAM bazy.")
+fi
+if [ -n "$PULA_APP" ] && [ "$APP_PRZEZ_PGBOUNCER" -eq 1 ] && [ "$PULA_APP" -gt "$EF_PULA" ]; then
+    OSTRZEZENIA+=("pula w procesie appservera ($PULA_APP polaczen) jest wieksza od puli pgbouncera ($EF_PULA) — nadmiar czeka w pgbouncerze do 15 s. Obniz WEB_CONCURRENCY albo DJANGO_BPP_DB_POOL_MAX_SIZE.")
+fi
+# Pula pgbouncera nie ogranicza appservera, ktory idzie wprost do bazy.
+if { [ "$APP_PRZEZ_PGBOUNCER" -eq 1 ] || [ -z "$PULA_APP" ]; } && [ "$EF_CONN" -gt 0 ] && [ "$EF_CONN" -gt "$EF_PULA" ]; then
     OSTRZEZENIA+=("nginx wpuszcza $EF_CONN zadan naraz, a pula ma $EF_PULA polaczen — nadmiar czeka w pgbouncerze do 15 s zamiast dostac 429. Usun BPP_NGINX_GLOBAL_CONN z .env albo ustaw <= $EF_PULA.")
 fi
 
@@ -214,8 +258,12 @@ if [ "$TRYB" = "zapisz" ]; then
     _ustaw BPP_BUDGET_POOL "$BUDZET_PULA" || true
     _ustaw BPP_BUDGET_NGINX_CONN "$BUDZET_CONN" || true
     if [ "$ZMIENIONO" -eq 1 ]; then
+        _app=""
+        [ -n "$PULA_APP" ] && _app=", pula appservera $PULA_APP"
         if [ -n "$BUDZET_PULA" ]; then
-            echo "  budzet polaczen: max_connections $MAXC -> pula $BUDZET_PULA, nginx $BUDZET_CONN naraz (make db-budget)"
+            echo "  budzet polaczen: max_connections $MAXC -> pula $BUDZET_PULA$_app, nginx $BUDZET_CONN naraz (make db-budget)"
+        elif [ -n "$BUDZET_CONN" ]; then
+            echo "  budzet polaczen: brak RAM bazy$_app -> nginx $BUDZET_CONN naraz (make db-budget)"
         else
             echo "  budzet polaczen: wylaczony (brak RAM bazy) — domyslne pula $DOMYSLNA_PULA, nginx $DOMYSLNY_NGINX_CONN"
         fi
@@ -244,7 +292,18 @@ printf '  %-26s %s\n' "rezerwa (bezposrednie)" "$REZERWA  (Celery, denorm, beat,
 _opis() {  # jawna budzet
     if [ -n "$1" ]; then echo "jawnie w .env"; elif [ -n "$2" ]; then echo "z budzetu"; else echo "domyslna"; fi
 }
-printf '  %-26s %s\n' "pula pgbouncera" "$EF_PULA  ($(_opis "$JAWNA_PULA" "$BUDZET_PULA"))"
+if [ "$APP_PRZEZ_PGBOUNCER" -eq 1 ]; then
+    printf '  %-26s %s\n' "pula pgbouncera" "$EF_PULA  ($(_opis "$JAWNA_PULA" "$BUDZET_PULA"))"
+    printf '  %-26s %s\n' "appserver -> baza" "przez pgbouncer"
+else
+    printf '  %-26s %s\n' "pula pgbouncera" "$EF_PULA  ($(_opis "$JAWNA_PULA" "$BUDZET_PULA"); appserver jej nie uzywa)"
+    printf '  %-26s %s\n' "appserver -> baza" "wprost (BPP_APPSERVER_DB_HOST=$APP_HOST)"
+fi
+if [ -n "$PULA_APP" ]; then
+    printf '  %-26s %s\n' "pula w procesie appservera" "$PULA_APP  (WEB_CONCURRENCY $APP_PROCESY x DJANGO_BPP_DB_POOL_MAX_SIZE $APP_MAX; ponad to czeka $APP_TIMEOUT s -> 500)"
+else
+    printf '  %-26s %s\n' "pula w procesie appservera" "wylaczona (BPP_APPSERVER_DB_POOL)"
+fi
 if [ "$EF_CONN" -eq 0 ]; then
     printf '  %-26s %s\n' "nginx: zadan naraz" "wylaczone (BPP_NGINX_GLOBAL_CONN=0)"
 else

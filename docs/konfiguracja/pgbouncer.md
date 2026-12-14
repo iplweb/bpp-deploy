@@ -77,6 +77,18 @@ W trybie `session` każde połączenie z puli zajmuje jedno miejsce w puli
 pgbouncera: `MAX_SIZE` × liczba procesów appservera musi zmieścić się
 w `PGBOUNCER_POOL_SIZE` razem z resztą ruchu appservera.
 
+**Pula jest sufitem równoczesnych żądań.** Appserver ma najwyżej
+`WEB_CONCURRENCY` × `DJANGO_BPP_DB_POOL_MAX_SIZE` połączeń (domyślnie 1 × 10;
+przy `WEB_CONCURRENCY=2` — 20), bez względu na to, czy idzie przez pgbouncer,
+czy wprost do bazy. Żądanie ponad ten sufit czeka na wolne połączenie
+`DJANGO_BPP_DB_POOL_TIMEOUT` (10 s) i kończy się błędem 500 (`PoolTimeout`).
+Dlatego przy włączonej puli [budżet połączeń](#budzet-polaczen) obniża limit
+nginksa do rozmiaru puli: nadmiar dostaje od razu 429, a nie 500 po 10 s.
+
+Incydent z 13.12.2026 (UP Lublin): appserver wprost do bazy z pulą
+`2 × 10 = 20`, nginx wpuszczał 60 żądań naraz. Przy zalewie scrapera ok. 40
+żądań czekało na pulę — 73 błędy `PoolTimeout`.
+
 Obraz BPP starszy niż wersja z psycopg 3 zmienną ignoruje.
 
 ## Pula a `max_connections`
@@ -101,6 +113,10 @@ budżet z jednego źródła — RAM-u bazy:
 RAM bazy        → max_connections   (te same wzory co autotune dbservera: 100 na 1 GB, maks. 250)
 max_connections → pula pgbouncera   (minus rezerwa max(40, 20 + ¾ × rdzenie) na połączenia bezpośrednie)
 pula            → nginx: żądań naraz (BPP_NGINX_GLOBAL_CONN; ponad to 429)
+
+z BPP_APPSERVER_DB_POOL dochodzi drugie ogniwo:
+appserver → pula w procesie (WEB_CONCURRENCY × DJANGO_BPP_DB_POOL_MAX_SIZE) → pgbouncer albo wprost baza
+nginx: żądań naraz = min(powyższe, pula w procesie)
 ```
 
 Podgląd całego łańcucha (tylko do odczytu):
@@ -119,6 +135,12 @@ Skąd RAM bazy:
 Zasady:
 
 - budżet **tylko obniża** wartości domyślne (pula 80, nginx 60) — nigdy ich nie podnosi;
+- przy włączonej [puli w procesie appservera](#pula-polaczen-w-procesie-appservera)
+  limit nginksa to też najwyżej `WEB_CONCURRENCY` × `DJANGO_BPP_DB_POOL_MAX_SIZE`
+  (domyślnie 1 × 10 = 10) — także dla bazy zewnętrznej bez `BPP_DB_RAM`;
+  `make db-budget` pokazuje to ogniwo i ostrzega, gdy jawne `BPP_NGINX_GLOBAL_CONN`
+  jest większe od puli, gdy pula appservera idącego wprost do bazy nie mieści się
+  w `max_connections` minus rezerwa albo gdy przy pgbouncerze jest większa od jego puli;
 - jawne `PGBOUNCER_POOL_SIZE` i `BPP_NGINX_GLOBAL_CONN` w `.env` **wygrywają**;
   `make db-budget` i log startu nginksa ostrzegają, gdy łamią budżet;
 - wynik `make up` zapisuje w `.env` jako `BPP_BUDGET_POOL` i `BPP_BUDGET_NGINX_CONN` —
@@ -129,6 +151,10 @@ Zasady:
 
 Przykład: baza w Dockerze z `DBSERVER_MEM_LIMIT=512m` → `max_connections` 47 →
 pula 10 → nginx przepuszcza 10 żądań naraz, jedenaste dostaje 429 od razu.
+
+Przykład z pulą appservera: `BPP_APPSERVER_DB_POOL=1`, `WEB_CONCURRENCY=2`,
+domyślne `DJANGO_BPP_DB_POOL_MAX_SIZE` (10) → pula w procesie 20 → nginx
+przepuszcza 20 żądań naraz zamiast 60.
 
 ## Diagnostyka
 
