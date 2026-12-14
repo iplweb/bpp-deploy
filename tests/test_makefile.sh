@@ -3923,10 +3923,70 @@ test_db_budget() {
     out="$(_bud --zapisz)"
     _jest "drugi --zapisz bez zmian: cisza"  "$out" ""
 
+    # Pula w procesie appservera (BPP_APPSERVER_DB_POOL): sufit nginksa to
+    # WEB_CONCURRENCY x DJANGO_BPP_DB_POOL_MAX_SIZE (incydent UP Lublin
+    # 13.12.2026: nginx 60 naraz, pula 2 x 10 = 20, ponad to PoolTimeout -> 500)
+    printf 'BPP_APPSERVER_DB_POOL=false\nWEB_CONCURRENCY=2\n' > "$tmp/cfg/.env"
+    out="$(_bud --zapisz)"
+    _jest "pula appservera wylaczona: nginx bez zmian 60" "$(_wart BPP_BUDGET_NGINX_CONN)" "60"
+    if grep -q "appservera" <<<"$out"; then fail "pula wylaczona: zbedny komunikat o puli appservera"; else pass "pula wylaczona: brak komunikatu o puli appservera"; fi
+    printf 'BPP_APPSERVER_DB_POOL=1\n' > "$tmp/cfg/.env"
+    _bud --zapisz >/dev/null
+    _jest "pula appservera, domyslne 1 x 10: nginx 10" "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
+    _jest "pula appservera nie rusza puli pgbouncera"  "$(_wart BPP_BUDGET_POOL)"       "80"
+    printf 'BPP_APPSERVER_DB_POOL=True\nWEB_CONCURRENCY=2\nBPP_APPSERVER_DB_HOST=dbserver\nBPP_APPSERVER_DB_PORT=5432\n' > "$tmp/cfg/.env"
+    _bud --zapisz >/dev/null
+    _jest "pula appservera, WEB_CONCURRENCY=2: nginx 20" "$(_wart BPP_BUDGET_NGINX_CONN)" "20"
+    out="$(_bud)"
+    if grep -q "pula w procesie appservera *20 *(WEB_CONCURRENCY 2 x DJANGO_BPP_DB_POOL_MAX_SIZE 10" <<<"$out" \
+        && grep -q "appserver -> baza *wprost (BPP_APPSERVER_DB_HOST=dbserver)" <<<"$out"; then
+        pass "make db-budget pokazuje galaz appserver -> pula w procesie -> baza"
+    else
+        fail "make db-budget nie pokazuje puli appservera: $out"
+    fi
+    if grep -q "OSTRZEZENIE" <<<"$out"; then fail "pula 20 w budzecie: zbedne ostrzezenie"; else pass "pula 20 w budzecie: bez ostrzezen"; fi
+    echo "BPP_NGINX_GLOBAL_CONN=60" >> "$tmp/cfg/.env"
+    out="$(_bud)"
+    if grep -q "OSTRZEZENIE: nginx wpuszcza 60 zadan naraz, a pula w procesie appservera ma 20" <<<"$out"; then
+        pass "jawny BPP_NGINX_GLOBAL_CONN ponad pule appservera: ostrzezenie"
+    else
+        fail "jawny BPP_NGINX_GLOBAL_CONN ponad pule appservera: brak ostrzezenia ($out)"
+    fi
+    if grep -q "pula ma 80 polaczen" <<<"$out"; then
+        fail "appserver wprost do bazy: zbedne ostrzezenie o puli pgbouncera"
+    else
+        pass "appserver wprost do bazy: bez ostrzezenia o puli pgbouncera"
+    fi
+    # Wprost do malej bazy: 47 max_connections - rezerwa 40 = 7 < pula 10
+    printf 'DBSERVER_MEM_LIMIT=512m\nBPP_APPSERVER_DB_POOL=1\nBPP_APPSERVER_DB_HOST=dbserver\n' > "$tmp/cfg/.env"
+    out="$(_bud)"
+    if grep -q "OSTRZEZENIE: pula w procesie appservera (10 polaczen wprost do bazy) nie miesci sie w max_connections 47 minus rezerwa 40" <<<"$out"; then
+        pass "pula appservera ponad max_connections - rezerwa: ostrzezenie"
+    else
+        fail "pula appservera ponad max_connections - rezerwa: brak ostrzezenia ($out)"
+    fi
+    # Przez pgbouncer: pula appservera wieksza od puli pgbouncera
+    printf 'DBSERVER_MEM_LIMIT=512m\nBPP_APPSERVER_DB_POOL=1\nWEB_CONCURRENCY=2\n' > "$tmp/cfg/.env"
+    out="$(_bud)"
+    if grep -q "OSTRZEZENIE: pula w procesie appservera (20 polaczen) jest wieksza od puli pgbouncera (10)" <<<"$out"; then
+        pass "pula appservera ponad pule pgbouncera: ostrzezenie"
+    else
+        fail "pula appservera ponad pule pgbouncera: brak ostrzezenia ($out)"
+    fi
+    # Stan wyjsciowy dla przypadkow nizej: budzet z mala baza w .env
+    printf 'DBSERVER_MEM_LIMIT=512m\n' > "$tmp/cfg/.env"
+    _bud --zapisz >/dev/null
+
     # Tryb external bez BPP_DB_RAM: budzet znika (stare wartosci usuniete)
     echo "BPP_DATABASE_COMPOSE=docker-compose.database.external.yml" > "$tmp/repo.env"
     _bud --zapisz >/dev/null
     _jest "external bez BPP_DB_RAM: brak budzetu" "$(grep -c '^BPP_BUDGET_' "$tmp/cfg/.env" || true)" "0"
+    # ...ale pula appservera dalej obniza nginx (jej rozmiar znamy z .env)
+    printf 'BPP_APPSERVER_DB_POOL=yes\n' > "$tmp/cfg/.env"
+    _bud --zapisz >/dev/null
+    _jest "external bez BPP_DB_RAM, pula appservera: nginx 10" "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
+    _jest "external bez BPP_DB_RAM, pula appservera: bez puli pgbouncera" "$(grep -c '^BPP_BUDGET_POOL=' "$tmp/cfg/.env" || true)" "0"
+    : > "$tmp/cfg/.env"
     # ...a z BPP_DB_RAM=1G: autotune 100 -> pula 60
     echo "BPP_DB_RAM=1G" >> "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
