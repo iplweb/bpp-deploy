@@ -43,7 +43,6 @@ test:
 	@./scripts/test-alloy.sh
 	@bash tests/test_makefile.sh
 	@./scripts/test-nginx-limits.sh
-	@./scripts/test-pgbouncer.sh
 	@./scripts/test-waf.sh
 
 # --- Odtworzenie konfiguracji: dziala w OBU trybach ---
@@ -229,7 +228,6 @@ help:
 	@echo "    request-stats        - Peak req/s per IP (admin/api/reszta) z access logow nginx"
 	@echo "    rate-limit-stats     - Ktory limit nginx daje 429 (strefa, IP, vhost, sciezki, godziny)"
 	@echo "    db-connection-stats  - Kto trzyma polaczenia z PostgreSQL (per kontener, limit)"
-	@echo "    pgbouncer-stats      - Pula pgbouncera: kolejka, wolne/zajete, wiszace sesje"
 	@echo "    health               - Quick health check of all services"
 	@echo "    check-quic           - Verify HTTP/3 (QUIC) UDP port availability"
 	@echo "    (powiadomienia ntfy/mail/rollbar: patrz sekcja Diagnostyka)"
@@ -295,7 +293,6 @@ help:
 	@echo "    test                 - Wszystkie trzy zestawy, od najtanszego (~6-8 min)"
 	@echo "    test-alloy           - Sam pipeline logow Alloy: detected_level + modsec_* (~30 s)"
 	@echo "    test-nginx-limits    - Globalny limit ruchu do appservera na zywym nginksie (~30 s)"
-	@echo "    test-pgbouncer       - pgbouncer (pula dla appservera) na zywym PostgreSQL (~1 min)"
 	@echo "    test-waf             - Sam WAF: ModSecurity + OWASP CRS na realnych payloadach (~3 min)"
 	@echo ""
 	@echo "  Versioning:"

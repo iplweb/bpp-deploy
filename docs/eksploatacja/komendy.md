@@ -10,7 +10,7 @@ make help             # Pełna lista wszystkich targetów Make (źródło prawdy
 
 ```bash
 make run                # Pełne wdrożenie (pull, build, configs, up)
-make up                 # Start wszystkich usług (recreate; baza/redis/pgbouncer tylko przy zmianie) + sprzątanie Dockera
+make up                 # Start wszystkich usług (recreate; baza/redis tylko przy zmianie) + sprzątanie Dockera
 make up-quick           # Szybki start bez recreation (bez sprzątania)
 make refresh            # prune + pull + recreate (po update obrazu)
 make wait               # Czeka na build z GH Actions, potem make refresh
@@ -44,11 +44,11 @@ padniętej sesji): [Przerwa techniczna z ostrzeżeniem](przerwa-techniczna.md).
     to 30 s, zmienny przez `BPP_DEPLOY_STOP_TIMEOUT` w `.env`. `make up-quick` tego
     kroku nie robi. Szczegóły: [Pułapki wdrożenia](../rozwoj/pulapki-wdrozenia.md#kolejnosc-restartu).
 
-!!! note "Baza, Redis i pgbouncer restartują się tylko przy zmianie"
-    `make up` odtwarza aplikację, nginx i monitoring zawsze, ale `dbserver`,
-    `redis` i `pgbouncer` — tylko gdy zmienił się ich obraz (po `make pull`),
-    `.env`, limity zasobów albo skrypty startowe z repozytorium (`dbserver/`,
-    `pgbouncer/entrypoint.sh`; ich sumę `make up` trzyma w `.env` jako
+!!! note "Baza i Redis restartują się tylko przy zmianie"
+    `make up` odtwarza aplikację, nginx i monitoring zawsze, ale `dbserver`
+    i `redis` — tylko gdy zmienił się ich obraz (po `make pull`),
+    `.env`, limity zasobów albo skrypty startowe z repozytorium (`dbserver/`;
+    ich sumę `make up` trzyma w `.env` jako
     `BPP_INFRA_FILES_HASH` — nie edytuj). Baza nie jest więc restartowana przy każdym
     wdrożeniu, a przerwa jest krótsza. Ręczny restart bazy:
     `docker compose restart dbserver` albo `make refresh`. Szczegóły:
@@ -108,9 +108,8 @@ make celery-stats     # Statystyki zadań Celery
 make celery-status    # Status workerów
 make request-stats    # Szczytowy req/s i odmowy 429/444 per IP z logów nginx
 make rate-limit-stats # Który limit nginx daje 429: strefa, IP, vhost, ścieżki, godziny
-make db-budget           # Budżet połączeń: RAM bazy → pula pgbouncera / pula appservera → limit nginx (429)
+make db-budget           # Budżet połączeń: RAM bazy → max_connections → pula appservera → limit nginx (429)
 make db-connection-stats  # Kto trzyma połączenia z PostgreSQL (per kontener, limit)
-make pgbouncer-stats  # Pula pgbouncera: kolejka, wolne/zajęte, wiszące sesje
 ```
 
 `make request-stats` czyta access logi nginx-a (`docker logs` kontenera
@@ -130,11 +129,11 @@ odrzucanego IP, top IP, rozbicie na vhosty, ścieżki i godziny. Knoby jak wyże
 (`SINCE`, domyślnie `24h`; `TOP`; `RESOLVE=1`) —
 [jak to czytać](../architektura/rate-limiting.md#ktory-limit).
 
-`make db-connection-stats` i `make pgbouncer-stats` (oba tylko do odczytu) odpowiadają
+`make db-connection-stats` i `make db-budget` (oba tylko do odczytu) odpowiadają
 na „baza odrzuca klientów / strona czeka na bazę”: pierwsze pokazuje, który
 kontener ile połączeń trzyma względem `max_connections`, drugie — czy pula
-appservera jest pełna i czy sesje nie wiszą bez zapytań. Jak czytać wynik:
-[pgbouncer → Diagnostyka](../konfiguracja/pgbouncer.md#diagnostyka).
+appservera i limit nginksa pasują do `max_connections`. Jak czytać wynik:
+[Pula połączeń → Diagnostyka](../konfiguracja/pula-polaczen.md#diagnostyka).
 
 Szczegóły: [Monitoring i logi](../monitoring/przeglad.md),
 [Rate limiting (nginx)](../architektura/rate-limiting.md).
@@ -245,7 +244,6 @@ flush całej bazy wylogowywałby wszystkich przy każdym deployu.
 ```bash
 make test-waf                # Czy WAF blokuje ataki i przepuszcza legalny ruch BPP
 make test-nginx-limits       # Czy globalny limit ruchu do appservera działa (wspólna pula dla wszystkich IP)
-make test-pgbouncer          # Czy pula pgbouncera działa (session, reset sesji, przycięcie puli)
 make test-alloy              # Czy pipeline logów nadaje poprawny poziom i pola modsec_*
 make test-docker-versions    # Logika mapowania digest ↔ CalVer
 make test-config-path        # Normalizacja ścieżki katalogu konfiguracyjnego
@@ -254,7 +252,7 @@ make test-upgrade            # Próba generalna: migracje + start kandydata na k
 make test-deploy-with-warning # Sesja wdrożenia z ostrzeżeniem (mocki, bez Dockera)
 ```
 
-`test-waf`, `test-nginx-limits`, `test-pgbouncer` i `test-alloy` **nie wymagają `.env`, działającej instalacji ani sieci
+`test-waf`, `test-nginx-limits` i `test-alloy` **nie wymagają `.env`, działającej instalacji ani sieci
 produkcyjnej** — stawiają własne kontenery i sprzątają po sobie. Kod wyjścia = liczba
 niezgodności, więc nadają się do CI.
 
@@ -262,11 +260,6 @@ niezgodności, więc nadają się do CI.
   z `defaults/webserver/`, po czym strzela baterią zapytań o znanym z góry wyniku.
   Payloady ataku to prawdziwe próby sqlmap z lipca 2026. Szczegóły:
   [WAF](../architektura/waf.md#sprawdzenie-czy-waf-dziala-make-test-waf).
-- **`make test-pgbouncer`** stawia prawdziwy PostgreSQL i pgbouncera z naszym
-  skryptem startowym ([pgbouncer](../konfiguracja/pgbouncer.md)): logowanie
-  (także hasło z metaznakami), izolacja i reset sesji między klientami, ponowne
-  użycie procesu bazy, sonda przy pełnej puli, przycięcie puli do
-  `max_connections`. `PGB_TEST_KEEP=1` zostawia kontenery.
 - **`make test-nginx-limits`** stawia produkcyjny obraz nginx przed atrapą
   appservera i sprawdza [limit globalny](../architektura/rate-limiting.md#limit-globalny)
   na żywo: klient z innego IP dostaje 429 po wyczerpaniu puli przez pierwszego,
@@ -291,7 +284,7 @@ niezgodności, więc nadają się do CI.
     Bez pliku `.env` obok `docker-compose.yml` Makefile wchodzi w tryb pierwszego
     uruchomienia i wystawia **tylko** cel `setup` — `make test-alloy` zgłosi wtedy
     „No rule to make target". Skrypty można wołać wprost:
-    `./scripts/test-alloy.sh`, `./scripts/test-waf.sh`, `./scripts/test-nginx-limits.sh`, `./scripts/test-pgbouncer.sh`.
+    `./scripts/test-alloy.sh`, `./scripts/test-waf.sh`, `./scripts/test-nginx-limits.sh`.
 
 ## Wydanie i wersja
 

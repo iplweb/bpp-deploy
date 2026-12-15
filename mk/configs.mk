@@ -5,9 +5,9 @@
 # nie uruchomil `make init-configs` po git pullu).
 ensure-config-files:
 	@bash scripts/ensure-config-files.sh
-	@# Budzet polaczen (RAM bazy -> pula pgbouncera -> nginx); fail-open.
+	@# Budzet polaczen (RAM bazy -> pula appservera -> nginx); fail-open.
 	@bash scripts/db-budget.sh --zapisz
-	@# Suma plikow startowych dbserver/pgbouncer -> label -> recreate po zmianie
+	@# Suma plikow startowych dbservera -> label -> recreate po zmianie
 	@# (make up nie odtwarza ich na sile); fail-open.
 	@bash scripts/infra-files-hash.sh --zapisz
 

@@ -85,10 +85,10 @@ RATE=$(liczba_lub_domyslna BPP_NGINX_GLOBAL_RATE 20)
 BURST=$(liczba_lub_domyslna BPP_NGINX_GLOBAL_BURST 200)
 CONN=$(liczba_lub_domyslna BPP_NGINX_GLOBAL_CONN 60)
 # Budzet polaczen (scripts/db-budget.sh, BPP_BUDGET_NGINX_CONN = mniejsza
-# z pul: pgbouncera i — gdy BPP_APPSERVER_DB_POOL — puli w procesie
-# appservera): bez jawnego BPP_NGINX_GLOBAL_CONN nginx nie wpuszcza wiecej
-# zadan naraz, niz pula ma polaczen — nadmiar dostaje 429 od reki, zamiast
-# czekac w kolejce (pgbouncer 15 s, pula appservera 10 s -> 500). Linia wyzej zostaje w formie
+# z wartosci: pula w procesie appservera i max_connections bazy minus rezerwa):
+# bez jawnego BPP_NGINX_GLOBAL_CONN nginx nie wpuszcza wiecej zadan naraz, niz
+# appserver ma polaczen — nadmiar dostaje 429 od reki, zamiast czekac na
+# wolne polaczenie (pula appservera 10 s -> 500). Linia wyzej zostaje w formie
 # `liczba_lub_domyslna VAR N` — z niej czyta domyslne make configure-rate-limits.
 BUDZET_CONN=$(liczba_lub_domyslna BPP_BUDGET_NGINX_CONN 0)
 _jawny_conn=$(printf '%s' "${BPP_NGINX_GLOBAL_CONN:-}" | tr -d '[:space:]')

@@ -167,8 +167,8 @@ Reszta dziala od razu po pg_reload_conf(). Sprawdzenie po restarcie:
   SELECT name, setting, unit, pending_restart FROM pg_settings WHERE pending_restart;
 (pusta lista = wszystko weszlo).
 
-Po zmianie max_connections zrestartuj tez pgbouncer, zeby przeliczyl pule:
-  docker compose restart pgbouncer
+Po zmianie max_connections przelicz budzet polaczen (limit nginx): make up
+albo make db-budget.
 EOF
 
 if [ -z "$DISK_KLASA" ]; then
@@ -181,21 +181,21 @@ fi
 if [ "$EXTERNAL" -eq 1 ] && [ -z "${BPP_DB_RAM:-}" ]; then
     echo
     echo "Zapisz parametry serwera bazy w \$BPP_CONFIGS_DIR/.env — z nich make up"
-    echo "liczy budzet polaczen (pula pgbouncera, limit nginx; make db-budget):"
+    echo "liczy budzet polaczen (limit nginx wzgledem puli appservera; make db-budget):"
     echo "  BPP_DB_RAM=$RAM_IN"
     echo "  BPP_DB_CPUS=$CPU"
     if [ -n "$DISK_KLASA" ]; then echo "  BPP_DB_DISK=$DISK_IN"; fi
 fi
 
-# pgbouncer odejmuje od max_connections rezerwe na klientow bezposrednich
-# (min. 40, pgbouncer/entrypoint.sh) i nie schodzi z pula ponizej 10.
+# Budzet polaczen (scripts/db-budget.sh) odejmuje od max_connections rezerwe
+# na uslugi bez puli (min. 40); reszta zostaje dla appservera.
 MAXC_NOWE="$(sed -n 's/^max_connections = //p' <<<"$CONF")"
 if [ -n "$MAXC_NOWE" ] && [ "$MAXC_NOWE" -lt 100 ]; then
     PULA_OK=$(( MAXC_NOWE - 40 )); [ "$PULA_OK" -ge 10 ] || PULA_OK=10
     echo
     echo "UWAGA: max_connections = $MAXC_NOWE to malo dla BPP. Celery, denorm-queue,"
-    echo "authserver i monitoring lacza sie z baza bezposrednio (pgbouncer zostawia im"
-    echo "co najmniej 40), wiec dla stron WWW zostanie pula ok. $PULA_OK polaczen."
+    echo "authserver i monitoring lacza sie z baza bez puli (budzet zostawia im"
+    echo "co najmniej 40), wiec dla stron WWW zostanie ok. $PULA_OK polaczen."
     echo "Rozwaz wiecej RAM-u dla bazy (autotune: 100 polaczen na 1 GB, maks. 250)."
 fi
 

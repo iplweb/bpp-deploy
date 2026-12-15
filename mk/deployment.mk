@@ -9,7 +9,7 @@ all: run
 DOCKER_COMPOSE ?= docker compose
 
 # Stanowa infrastruktura, ktorej `make up` NIE odtwarza na sile (patrz `up`).
-BPP_INFRA_SERVICES := dbserver redis pgbouncer
+BPP_INFRA_SERVICES := dbserver redis
 space := $(subst ,, )
 
 validate-env-quotes:
@@ -22,7 +22,7 @@ test-validate-env-quotes:
 	@bash scripts/test-validate-env-quotes.sh
 
 restart: validate-env-quotes update-configs
-	docker compose down
+	docker compose down --remove-orphans
 	docker compose up -d
 
 refresh: validate-env-quotes prune-orphan-volumes ask-missing-config ensure-config-files update-configs
@@ -43,7 +43,7 @@ build:
 
 up: validate-env-quotes ask-missing-config db-autotune-auto ensure-config-files update-configs
 	@# NAJPIERW konsumenci bazy/redisa (appserver, workery, ...), POTEM up.
-	@# Odtworzenie dbserver/redis/pgbouncer (przy zmianie obrazu/konfiguracji)
+	@# Odtworzenie dbserver/redis (przy zmianie obrazu/konfiguracji)
 	@# pod dzialajacymi workerami -> seria falszywych bledow polaczen w Sentry.
 	@# Konsumenci i tak sa odtwarzani (--force-recreate nizej), wiec stop nic
 	@# nie kosztuje. Fail-open, nie usuwac: docs/rozwoj/pulapki-wdrozenia.md

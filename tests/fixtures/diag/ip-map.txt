@@ -1,3 +1,2 @@
 dbserver 192.168.147.2
-pgbouncer 192.168.147.3
 appserver 192.168.147.4

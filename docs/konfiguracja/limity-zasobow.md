@@ -68,7 +68,6 @@ dla 6 usług (3 zmienne + `redis`/`loki`/`netdata`); pozostałe korzystają z CP
 | `dozzle` | 64m | przeglądarka logów (Go) |
 | `ofelia` | 64m | scheduler cron (Go) |
 | `autoheal` | 32m | restart kontenerów po unhealthy |
-| `pgbouncer` | 64m | pula połączeń appservera — patrz sekcja pgbouncer niżej |
 
 Razem ≈ **4,3 GB**. Capy te są odejmowane od budżetu, a reszta trafia do usług zmiennych.
 
@@ -182,7 +181,7 @@ działa niezależnie od sposobu startu. Sterujesz nią przez `.env` (zmienne
 ### appserver — `WEB_CONCURRENCY` (gunicorn)
 
 `appserver` to osobny model: gunicorn z async `UvicornWorker`. `WEB_CONCURRENCY`
-(domyślnie **1** w obrazie) = liczba procesów gunicorna, każdy ~200 MB. Async worker
+(domyślnie **2** z `docker-compose.application.yml`; sam obraz: 1) = liczba procesów gunicorna, każdy ~200 MB. Async worker
 obsługuje wiele połączeń na proces, więc **nie potrzebujesz wielu** — 1–2 wystarczają,
 zwłaszcza gdy ciężką robotę pchasz na Celery. To ręczny knob w `.env`; skaluj w górę
 tylko jeśli zależy Ci na odporności na blokady CPU lub mniejszych rozłączeniach
@@ -204,17 +203,13 @@ floodzie baza kończy na `too many clients` (incydent z 27.09.2026 —
   (bez błędu). Nazwa to celowo nie `UVICORN_…`, bo tryb deweloperski
   (`uvicorn --reload`) czyta zmienne `UVICORN_*` sam.
 
-### pgbouncer — `PGBOUNCER_*`
+### Pula połączeń appservera — `DJANGO_BPP_DB_POOL_*`
 
-`PGBOUNCER_MEM_LIMIT` (64 MB) — `make configure-resources` wpisuje stały cap;
-`PGBOUNCER_CPU_LIMIT` (2) — `configure-resources` wpisuje 2, a na hoście
-z jednym rdzeniem 1 (Docker odrzuca `cpus` powyżej liczby rdzeni). Każde
-żądanie appservera to nowe logowanie, które pgbouncer liczy sam; przy 0,5 CPU
-był dławiony i pierwsze zapytanie w połączeniu trwało ~14 ms zamiast <1 ms.
-`PGBOUNCER_POOL_SIZE` (80, obniżane przez
-[budżet połączeń](pgbouncer.md#budzet-polaczen)) to sufit połączeń puli do bazy;
-musi się zmieścić w `max_connections` razem z połączeniami bezpośrednimi.
-Łańcuch zależności: `DBSERVER_MEM_LIMIT` → autotune `max_connections`
-(100 na 1 GB, maks. 250) → pula przycinana przy starcie do
-`max_connections − max(40, 20 + 0,75 × rdzenie)`
-([pgbouncer](pgbouncer.md#pula-a-max_connections)).
+Appserver ma [pulę połączeń z bazą w procesie](pula-polaczen.md) (domyślnie
+włączona, `BPP_APPSERVER_DB_POOL`). Sufit połączeń to `WEB_CONCURRENCY` ×
+`DJANGO_BPP_DB_POOL_MAX_SIZE` (domyślnie 2 × 15); musi się zmieścić
+w `max_connections` razem z usługami bez puli. Łańcuch zależności:
+`DBSERVER_MEM_LIMIT` → autotune `max_connections` (100 na 1 GB, maks. 250) →
+minus rezerwa `max(40, 20 + 0,75 × rdzenie)` → pula appservera → limit nginksa
+([budżet połączeń](pula-polaczen.md#budzet-polaczen)). Dawne `PGBOUNCER_*`
+(kontener pgbouncer usunięto w 2026-12) są ignorowane.

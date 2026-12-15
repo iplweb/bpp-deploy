@@ -399,6 +399,6 @@ zadziała jakikolwiek limit połączeń. Autotune liczy oba parametry razem z te
 RAM-u (100 połączeń na 1 GB, maks. 250). Zakładamy serwer **dedykowany** bazie — jeśli
 dzieli maszynę z czymś innym, podaj `RAM=` tyle, ile ma dostać PostgreSQL.
 
-Po zmianie `max_connections` zrestartuj pgbouncer (`docker compose restart pgbouncer`),
-żeby przeliczył pulę — przycina ją do `max_connections` minus rezerwa na klientów
-bezpośrednich ([pgbouncer](pgbouncer.md)).
+Po zmianie `max_connections` zrób `make up` — przeliczy
+[budżet połączeń](pula-polaczen.md#budzet-polaczen) (limit nginksa względem puli
+appservera; `make db-budget` ostrzega, gdy pula nie mieści się w `max_connections`).

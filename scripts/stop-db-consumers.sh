@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # stop-db-consumers.sh — przed `docker compose up --force-recreate` (make up)
-# zatrzymuje uslugi, ktore korzystaja z bazy/redisa/pgbouncera.
+# zatrzymuje uslugi, ktore korzystaja z bazy/redisa.
 #
 # Po co: `up --force-recreate` odtwarza kontenery w kolejnosci zaleznosci, czyli
-# NAJPIERW dbserver/redis/pgbouncer, a dopiero potem appserver i workery. Przez
+# NAJPIERW dbserver/redis, a dopiero potem appserver i workery. Przez
 # caly ten czas stare appserver/workery Celery zyja i lapia bledy polaczenia
 # (`could not translate host name "dbserver"`, `Error -3 connecting to
 # redis:6379`, kombu `'NoneType' object has no attribute 'hostname'` przy
@@ -12,14 +12,14 @@
 # przy KAZDYM wdrozeniu. `depends_on` porzadkuje start i `down`, ale nie chroni
 # przed odtworzeniem zaleznosci pod dzialajacym konsumentem.
 #
-# make up nie odtwarza juz dbserver/redis/pgbouncer na sile — tylko gdy zmieni
+# make up nie odtwarza juz dbserver/redis na sile — tylko gdy zmieni
 # sie obraz, konfiguracja albo suma plikow startowych (infra-files-hash.sh).
 # Stop konsumentow zostaje bezwarunkowy: oni i tak sa odtwarzani na sile, a
 # zgadywanie z gory, czy infrastruktura sie zmieni, byloby kruche.
 #
 # Ktore uslugi: wyliczane, nie wpisane na sztywno — wszystkie DZIALAJACE
-# kontenery projektu, ktore przechodnio zaleza (`depends_on`) od dbserver, redis
-# albo pgbouncer. Zaleznosci czytamy z labela `com.docker.compose.depends_on`,
+# kontenery projektu, ktore przechodnio zaleza (`depends_on`) od dbserver albo
+# redis. Zaleznosci czytamy z labela `com.docker.compose.depends_on`,
 # ktory Compose nadaje kontenerom. To graf ZATRZYMYWANYCH kontenerow (stara
 # konfiguracja), czyli dokladnie ten, ktory trzeba zatrzymac — nowa usluga
 # dopisana w compose i jeszcze nieuruchomiona nie ma czego zatrzymywac.
@@ -52,7 +52,7 @@ case "$TIMEOUT" in
 esac
 
 # Uslugi, ktore `up --force-recreate` odtwarza pod konsumentami.
-ROOTS="dbserver redis pgbouncer"
+ROOTS="dbserver redis"
 
 ids="$("$DOCKER" compose ps -q 2>/dev/null)"
 rc=$?
@@ -98,6 +98,19 @@ consumers="$(printf '%s\n' "$graph" | awk -F'|' -v roots="$ROOTS" '
 		for (s in out) print s
 	}' | sort -u | tr '\n' ' ')"
 consumers="${consumers% }"
+
+# Tylko uslugi z OBECNEJ konfiguracji: kontener uslugi usunietej z compose
+# (sierota, np. pgbouncer po jego usunieciu) tez zalezy od dbserver. Compose
+# 5.8 zatrzymuje sierote po nazwie bez bledu, ale nie kazda wersja v2 musi —
+# blad "no such service" zgubilby zatrzymanie calej listy. Sierote i tak
+# usuwa zaraz potem `up --remove-orphans`.
+# Pusta lista/blad `config` = bez filtra (stare zachowanie).
+known="$("$DOCKER" compose config --services 2>/dev/null)" || known=""
+if [ -n "$known" ] && [ -n "$consumers" ]; then
+	# shellcheck disable=SC2086  # lista uslug, celowo dzielona na slowa
+	consumers="$(printf '%s\n' $consumers | grep -Fx -f <(printf '%s\n' "$known") | tr '\n' ' ')"
+	consumers="${consumers% }"
+fi
 
 if [ -z "$consumers" ]; then
 	echo "Brak dzialajacych konsumentow bazy/redisa — nie ma czego zatrzymywac."

@@ -6,11 +6,10 @@
 # przepraszamy, mamy zbyt wielu klientow": ile z max_connections jest zajete
 # i PRZEZ KTORY KONTENER. Adresy klientow zamienia na nazwy uslug compose.
 #
-# Jak czytac: pgbouncer ma twardy sufit (pula), wiec przepelnienie przy
-# dzialajacej puli robi "reszta" — uslugi laczace sie bezposrednio (Celery,
-# denorm-queue, beat, authserver, netdata). Kolumna "najdluzej bezczynne"
-# przy pgbouncerze to wolne polaczenia puli ALBO sesje trzymane przez
-# klientow — rozroznia je dopiero `make pgbouncer-stats`.
+# Jak czytac: pula w procesie appservera ma twardy sufit (WEB_CONCURRENCY x
+# DJANGO_BPP_DB_POOL_MAX_SIZE), wiec przepelnienie przy wlaczonej puli robi
+# "reszta" — uslugi bez puli (Celery, denorm-queue, beat, authserver,
+# netdata). Polaczenia "idle" appservera to wolne polaczenia jego puli.
 #
 # Dziala w obu trybach bazy: psql leci z kontenera dbserver (w trybie
 # external to sentinel) na DJANGO_BPP_DB_HOST. W trybie external adresy
@@ -60,7 +59,7 @@ if ! diag_fetch pg-limity.txt pg_sql "$SQL_LIMITY" >"$TMP/limity" \
     || ! diag_fetch pg-klienci.txt pg_sql "$SQL_KLIENCI" >"$TMP/klienci"; then
     echo "BLAD: zapytanie do PostgreSQL nie powiodlo sie (komunikat wyzej)." >&2
     echo "      Gdy baza odrzuca polaczenia ('zbyt wielu klientow'), ta sonda tez" >&2
-    echo "      nie wejdzie — zostaje: make logs-dbserver, make pgbouncer-stats." >&2
+    echo "      nie wejdzie — zostaje: make logs-dbserver, make logs-appserver." >&2
     exit 1
 fi
 diag_fetch ip-map.txt diag_ip_map >"$TMP/mapa"
@@ -100,15 +99,15 @@ END {
     for (i = 1; i <= n; i++) {
         k = idx[i]; split(k, p, SUBSEP)
         printf "  %-22s %-14s %6d %6d %8d %6d %6d   %s\n", p[1], p[2], akt[k], bezcz[k], wtx[k], inne[k], razem[k], wiek(maxidle[k])
-        if (p[1] == "pgbouncer") pgb += razem[k]
+        if (p[1] == "appserver") app += razem[k]
         if (maxtx[k] >= 60) dlugietx = dlugietx sprintf("\n    %s: transakcja otwarta od %s", p[1], wiek(maxtx[k]))
     }
 
     print ""
     if (dostepne > 0 && suma >= 0.9 * dostepne)
         print "UWAGA: ponad 90% dostepnych polaczen zajete — baza zaraz zacznie odrzucac klientow."
-    if (pgb > 0)
-        printf "pgbouncer trzyma %d (pula appservera, sufit z PGBOUNCER_POOL_SIZE). Czy to wolne\npolaczenia puli, czy sesje zajete przez appserver — pokaze: make pgbouncer-stats\n", pgb
+    if (app > 0)
+        printf "appserver trzyma %d (przy wlaczonej puli: sufit WEB_CONCURRENCY x DJANGO_BPP_DB_POOL_MAX_SIZE,\n\"idle\" to wolne polaczenia puli; make db-budget)\n", app
     if (dlugietx != "")
         printf "UWAGA: \"idle in transaction\" dluzej niz minute (trzyma blokady i slot):%s\n", dlugietx
 }' "$TMP/klienci"

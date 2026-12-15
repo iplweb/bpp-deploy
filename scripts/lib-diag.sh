@@ -2,12 +2,12 @@
 # shellcheck shell=bash
 #
 # Wspolne kawalki read-only diagnostyki bazy (make db-connection-stats,
-# make pgbouncer-stats). Biblioteka do sourcowania — nie uruchamiac.
+# make request-stats — wzorzec fixture'ow). Biblioteka do sourcowania — nie uruchamiac.
 #
 # Kazde zrodlo danych idzie przez diag_fetch, ktory pod BPP_DIAG_FIXTURES
 # czyta plik zamiast dockera. Istnieje WYLACZNIE dla testow
 # (test_diag_db_commands w tests/test_makefile.sh) — asercje maja odpalac
-# prawdziwy parser na wyjsciu z prawdziwego pgbouncera/PostgreSQL, a nie
+# prawdziwy parser na wyjsciu z prawdziwego PostgreSQL/nginksa, a nie
 # grepowac zrodlo. Ten sam wzorzec co BPP_BACKUP_DIR w backup-cycle.sh.
 
 # diag_fetch NAZWA KOMENDA... — wyjscie komendy albo fixture NAZWA.
@@ -21,7 +21,7 @@ diag_fetch() {
 }
 
 # diag_ip_map — linie "<usluga> <ip> [<ip>...]" dla kontenerow TEGO projektu
-# compose. Pozwala zamienic client_addr z PostgreSQL/pgbouncera na nazwe
+# compose. Pozwala zamienic client_addr z PostgreSQL na nazwe
 # uslugi. Po labelu, nie po nazwie kontenera (nazwy generuje compose).
 diag_ip_map() {
     local ids

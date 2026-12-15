@@ -755,7 +755,7 @@ test_waf_whoami_zakres() {
 }
 
 # ============================================================
-# TEST 11e: pgbouncer — tylko appserver przez pule, reszta bezposrednio
+# TEST 11e: appserver wprost do bazy (pgbouncer usuniety), pula w procesie
 # ============================================================
 # Na WYRENDEROWANYM `docker compose config` (grep po zrodle nie widzi
 # interpolacji). `-p` jawnie: nazwa projektu z repo-lokalnego .env (np.
@@ -769,9 +769,9 @@ _render_compose() {
 test_external_sentinel_logs_in() {
     yellow "=== Test 11f: wartownik bazy zewnetrznej loguje sie, nie tylko pinguje ==="
     # pg_isready mowi "accepting connections" (rc=0) takze wtedy, gdy bazy
-    # z -d nie ma albo haslo jest zle — wartownik byl zielony, a stack stawal
-    # dopiero na pgbouncerze (unhealthy, appserver w `Created`) z przyczyna
-    # schowana w jego logach. Sonda musi sie naprawde zalogowac.
+    # z -d nie ma albo haslo jest zle — wartownik bylby zielony, a stack
+    # padalby dopiero na appserverze z przyczyna schowana w jego logach.
+    # Sonda musi sie naprawde zalogowac.
 
     if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
         skip_or_fail "docker niedostepny — pomijam render compose config"
@@ -931,8 +931,8 @@ test_grobid_rozgrzewka() {
     rm_rf_root "$cfg"
 }
 
-test_pgbouncer_compose() {
-    yellow "=== Test 11e: pgbouncer — kto laczy sie przez pule ==="
+test_appserver_bez_pgbouncera() {
+    yellow "=== Test 11e: appserver laczy sie wprost z baza (bez pgbouncera) ==="
 
     if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
         skip_or_fail "docker niedostepny — pomijam render compose config"
@@ -941,9 +941,10 @@ test_pgbouncer_compose() {
 
     local cfg out app
     cfg=$(mktemp -d)
-    # Minimalny STARY .env: zadnej nowej zmiennej — tak wyglada instalacja
-    # po `git pull` (kontrakt backwards-compat).
-    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nDJANGO_BPP_DB_HOST=dbserver\nDJANGO_BPP_DB_PORT=5432\n' \
+    # .env instalacji sprzed usuniecia pgbouncera: stare zmienne maja byc
+    # ignorowane (BPP_APPSERVER_DB_HOST=pgbouncer kierowalby appserver w
+    # nieistniejaca usluge).
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nDJANGO_BPP_DB_HOST=baza-prawdziwa\nDJANGO_BPP_DB_PORT=5433\nBPP_APPSERVER_DB_HOST=pgbouncer\nBPP_APPSERVER_DB_PORT=6432\nPGBOUNCER_POOL_SIZE=50\n' \
         "$cfg" > "$cfg/.env"
 
     if ! out="$(_render_compose "$cfg")"; then
@@ -951,62 +952,31 @@ test_pgbouncer_compose() {
         rm_rf_root "$cfg"; return
     fi
 
+    if printf '%s\n' "$out" | grep -qE '^  pgbouncer:$'; then
+        fail "compose: usluga pgbouncer dalej istnieje"
+    else
+        pass "compose: brak uslugi pgbouncer"
+    fi
     app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
-    assert_svc_contains "appserver domyslnie przez pgbouncer" "DJANGO_BPP_DB_HOST: pgbouncer" "$app"
-    if printf '%s\n' "$app" | grep -Eq 'DJANGO_BPP_DB_PORT: "?6432"?$'; then
-        pass "appserver domyslnie na porcie 6432"
+    assert_svc_contains "appserver: host bazy z DJANGO_BPP_DB_HOST" "DJANGO_BPP_DB_HOST: baza-prawdziwa" "$app"
+    if printf '%s\n' "$app" | grep -Eq 'DJANGO_BPP_DB_PORT: "?5433"?$'; then
+        pass "appserver: port bazy z DJANGO_BPP_DB_PORT"
     else
-        fail "appserver: brak DJANGO_BPP_DB_PORT 6432"
+        fail "appserver: DJANGO_BPP_DB_PORT inny niz w .env"
     fi
-    if printf '%s\n' "$app" | grep -A1 -E '^      pgbouncer:$' | grep -q 'condition: service_healthy'; then
-        pass "appserver czeka na zdrowy pgbouncer (jak na dbserver)"
+    # env_file wnosi do bloku takze stare BPP_APPSERVER_DB_*; liczy sie,
+    # dokad wskazuja zmienne, ktore czyta BPP.
+    if printf '%s\n' "$app" | grep -qE 'DJANGO_BPP_DB_(HOST|PORT): "?(pgbouncer|6432)'; then
+        fail "appserver dalej odwoluje sie do pgbouncera"
     else
-        fail "appserver -> pgbouncer bez condition: service_healthy"
+        pass "appserver: bez pgbouncera (stare BPP_APPSERVER_DB_* zignorowane)"
     fi
-
-    local s blok
-    for s in authserver workerserver celerybeat denorm-queue flower netdata; do
-        blok="$(svc_block "$s" <(printf '%s\n' "$out") || true)"
-        if printf '%s\n' "$blok" | grep -q 'pgbouncer'; then
-            fail "$s laczy sie przez pgbouncer (ma isc bezposrednio)"
-        else
-            pass "$s bezposrednio do bazy"
-        fi
-    done
-
-    local pgb
-    pgb="$(svc_block pgbouncer <(printf '%s\n' "$out") || true)"
-    assert_svc_contains "pgbouncer: logging local" "driver: local" "$pgb"
-    assert_svc_contains "pgbouncer: entrypoint przez sh" "- sh" "$pgb"
-    assert_svc_contains "pgbouncer: skrypt startowy" "/bpp-entrypoint.sh" "$pgb"
-    assert_svc_contains "pgbouncer: sonda przez podkomende" "zdrowie" "$pgb"
-    assert_svc_contains "pgbouncer: czeka na dbserver" "dbserver:" "$pgb"
-    assert_svc_contains "pgbouncer: limit pamieci 64m" "memory: \"67108864\"" "$pgb"
-    # Wlasny ulimit: domyslny soft limit deskryptorow zalezy od daemona (czesto
-    # 1024), a pgbouncer przy max_client_conn=1000 potrzebuje ~1134.
-    if printf '%s\n' "$pgb" | grep -A2 -E '^ +nofile:$' | grep -q 'soft: 4096'; then
-        pass "pgbouncer: ulimit nofile 4096"
-    else
-        fail "pgbouncer: brak ulimits.nofile (soft 4096) — limit zalezy od daemona Dockera"
-    fi
-    # shellcheck disable=SC2016  # wzorzec grep-a: `${BPP_CONFIGS_DIR}` ma zostac literalne
-    assert_file_contains "pgbouncer: serwisowy env_file" 'env_file: ${BPP_CONFIGS_DIR}/.env' \
-        "$REPO_DIR/docker-compose.pgbouncer.yml"
-
-    # Operator kieruje appserver bezposrednio do bazy. Wartosc INNA niz
-    # DJANGO_BPP_DB_HOST z .env (dbserver) — inaczej asercja przechodzilaby
-    # bez nadpisania, bo env_file i tak wnosi DJANGO_BPP_DB_HOST=dbserver.
-    printf 'BPP_APPSERVER_DB_HOST=baza-bezposrednia\nBPP_APPSERVER_DB_PORT=5432\n' >> "$cfg/.env"
-    out="$(_render_compose "$cfg")"
-    app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
-    assert_svc_contains "BPP_APPSERVER_DB_HOST -> appserver bezposrednio do bazy" \
-        "DJANGO_BPP_DB_HOST: baza-bezposrednia" "$app"
 
     rm_rf_root "$cfg"
 }
 
-# Pula polaczen w procesie BPP (DJANGO_BPP_DB_POOL): tylko appserver, przez
-# BPP_APPSERVER_DB_POOL; denorm-queue nigdy (LISTEN na polaczeniu z puli).
+# Pula polaczen w procesie BPP (DJANGO_BPP_DB_POOL): tylko appserver, domyslnie
+# wlaczona, wylaczana BPP_APPSERVER_DB_POOL; denorm-queue nigdy (LISTEN).
 test_pula_polaczen_appserver() {
     yellow "=== Test 11p: pula polaczen BPP tylko w appserverze ==="
 
@@ -1025,10 +995,14 @@ test_pula_polaczen_appserver() {
         rm_rf_root "$cfg"; return
     fi
     app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
-    assert_svc_contains "appserver: pula domyslnie wylaczona" \
-        'DJANGO_BPP_DB_POOL: "false"' "$app"
+    assert_svc_contains "appserver: pula domyslnie wlaczona" \
+        'DJANGO_BPP_DB_POOL: "true"' "$app"
+    dq="$(svc_block denorm-queue <(printf '%s\n' "$out") || true)"
+    assert_svc_contains "denorm-queue: bez puli przy domyslnych" \
+        'DJANGO_BPP_DB_POOL: "false"' "$dq"
 
-    # Operator wlacza pule — i (blednie) wpisuje tez DJANGO_BPP_DB_POOL do .env.
+    # Instalacja, ktora wlaczyla pule recznie (BPP_APPSERVER_DB_POOL=1) — i
+    # (blednie) wpisala tez DJANGO_BPP_DB_POOL do .env.
     printf 'BPP_APPSERVER_DB_POOL=1\nDJANGO_BPP_DB_POOL=1\n' >> "$cfg/.env"
     out="$(_render_compose "$cfg")"
     app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
@@ -1037,6 +1011,14 @@ test_pula_polaczen_appserver() {
     dq="$(svc_block denorm-queue <(printf '%s\n' "$out") || true)"
     assert_svc_contains "denorm-queue: pula wylaczona mimo DJANGO_BPP_DB_POOL w .env" \
         'DJANGO_BPP_DB_POOL: "false"' "$dq"
+
+    # Wylaczenie: BPP_APPSERVER_DB_POOL=0 (polaczenie na zadanie, CONN_MAX_AGE=0).
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nDJANGO_BPP_DB_HOST=dbserver\nBPP_APPSERVER_DB_POOL=0\n' \
+        "$cfg" > "$cfg/.env"
+    out="$(_render_compose "$cfg")"
+    app="$(svc_block appserver <(printf '%s\n' "$out") || true)"
+    assert_svc_contains "BPP_APPSERVER_DB_POOL=0 -> pula wylaczona" \
+        'DJANGO_BPP_DB_POOL: "0"' "$app"
 
     rm_rf_root "$cfg"
 }
@@ -2029,14 +2011,8 @@ test_configure_resources() {
     fi
     assert_file_contains "grafana cap 192m"  "GRAFANA_MEM_LIMIT=192m" "$cfg/.env"
     assert_file_contains "dozzle cap 64m"    "DOZZLE_MEM_LIMIT=64m"   "$cfg/.env"
-    assert_file_contains "pgbouncer cap 64m" "PGBOUNCER_MEM_LIMIT=64m" "$cfg/.env"
-    # pgbouncer: 2 CPU, ale nie wiecej niz ma host (Docker odrzuca cpus > nproc).
-    local pgb_rdzenie pgb_oczek
-    pgb_rdzenie=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo "${NUMBER_OF_PROCESSORS:-1}")
-    pgb_oczek=2
-    [ "$pgb_rdzenie" -lt 2 ] && pgb_oczek=$pgb_rdzenie
-    assert_file_contains "pgbouncer CPU min(2, rdzenie)=$pgb_oczek" \
-        "PGBOUNCER_CPU_LIMIT=$pgb_oczek" "$cfg/.env"
+    # pgbouncer usuniety z deploymentu — configure-resources nie moze go wskrzeszac.
+    assert_file_not_contains "bez limitow pgbouncera" "PGBOUNCER_" "$cfg/.env"
     assert_file_not_contains "brak UNKNOWN_*"  "UNKNOWN_MEM_LIMIT="      "$cfg/.env"
     assert_file_contains "appserver obecny"  "APPSERVER_MEM_LIMIT="   "$cfg/.env"
     assert_file_contains "dbserver obecny"   "DBSERVER_MEM_LIMIT="    "$cfg/.env"
@@ -2436,15 +2412,14 @@ test_backup_pg_image_retired() {
 }
 
 # ============================================================
-# TEST: diagnostyka bazy (db-connection-stats, pgbouncer-stats, request-stats)
+# TEST: diagnostyka bazy (db-connection-stats, request-stats, rate-limit-stats)
 # ============================================================
-# Fixture'y w tests/fixtures/diag to PRAWDZIWE wyjscie pgbouncera 1.25.2
-# i PostgreSQL (pula 3, 3 sesje trzymane bez zapytan, 1 klient w kolejce,
-# 1 "idle in transaction") — odpalamy prawdziwe skrypty przez
-# BPP_DIAG_FIXTURES zamiast grepowac zrodlo.
+# Fixture'y w tests/fixtures/diag to PRAWDZIWE wyjscie PostgreSQL (appserver:
+# 3 wolne polaczenia puli, 1 aktywne, 1 "idle in transaction") i nginksa —
+# odpalamy prawdziwe skrypty przez BPP_DIAG_FIXTURES zamiast grepowac zrodlo.
 test_diag_db_commands() {
-    yellow "=== Test: diagnostyka bazy (make db-connection-stats / pgbouncer-stats) ==="
-    local fx="$REPO_DIR/tests/fixtures/diag" out tmp
+    yellow "=== Test: diagnostyka bazy (make db-connection-stats / request-stats) ==="
+    local fx="$REPO_DIR/tests/fixtures/diag" out
 
     _diag_ma() {  # opis wzorzec-ERE tekst
         if printf '%s\n' "$3" | grep -qE -- "$2"; then pass "$1"; else fail "$1 (brak /$2/)"; fi
@@ -2453,33 +2428,12 @@ test_diag_db_commands() {
         if printf '%s\n' "$3" | grep -qE -- "$2"; then fail "$1 (jest /$2/)"; else pass "$1"; fi
     }
 
-    out="$(BPP_DIAG_FIXTURES="$fx" bash "$REPO_DIR/scripts/show-pgbouncer-stats.sh" 2>&1)" \
-        || fail "show-pgbouncer-stats.sh zakonczyl sie bledem"
-    _diag_ma "pgbouncer-stats: kolejka widoczna" '1 w kolejce' "$out"
-    _diag_ma "pgbouncer-stats: ostrzezenie o pelnej puli" 'pula bpp jest pelna, w kolejce: 1' "$out"
-    _diag_ma "pgbouncer-stats: przypisane vs wolne" '3 przypisane klientom \| 0 wolne' "$out"
-    _diag_ma "pgbouncer-stats: wiek sesji z request_time" '> 5 min +3$' "$out"
-    _diag_ma "pgbouncer-stats: IP zamienione na usluge" 'appserver +4 +\(obsluzeni 3, w kolejce 1' "$out"
-    _diag_ma "pgbouncer-stats: ostrzezenie o wiszacych sesjach" 'bez nowego zapytania: 3' "$out"
-    # konsola admina (baza pgbouncer, 127.0.0.1) i alias _health to nie ruch appservera
-    _diag_nie_ma "pgbouncer-stats: bez konsoli admina i _health" '127\.0\.0\.1|bpp_health' "$out"
-
-    # Kolumny szukane po NAZWIE: odwrocona kolejnosc kolumn ma dac ten sam wynik.
-    tmp="$(mktemp -d)"
-    cp "$fx"/* "$tmp"/
-    awk -F'|' -v OFS='|' '{ for (i = NF; i > 1; i--) printf "%s|", $i; print $1 }' \
-        "$fx/pgb-clients.txt" > "$tmp/pgb-clients.txt"
-    if [ "$(BPP_DIAG_FIXTURES="$tmp" bash "$REPO_DIR/scripts/show-pgbouncer-stats.sh" 2>&1)" = "$out" ]; then
-        pass "pgbouncer-stats: niezalezny od kolejnosci kolumn"
-    else
-        fail "pgbouncer-stats: wynik zalezy od kolejnosci kolumn SHOW CLIENTS"
-    fi
-    rm -rf "$tmp"
-
     out="$(BPP_DIAG_FIXTURES="$fx" bash "$REPO_DIR/scripts/show-db-connection-stats.sh" 2>&1)" \
         || fail "show-db-connection-stats.sh zakonczyl sie bledem"
     _diag_ma "db-connection-stats: limit i zajetosc" 'max_connections 100 .* zajete 5 ' "$out"
-    _diag_ma "db-connection-stats: wiersz pgbouncera" '^ +pgbouncer +bpp +0 +3 +0 +0 +3 ' "$out"
+    _diag_ma "db-connection-stats: wiersz appservera" '^ +appserver +bpp +1 +3 +1 +0 +5 ' "$out"
+    _diag_ma "db-connection-stats: podpowiedz o puli appservera" '^appserver trzyma 5 ' "$out"
+    _diag_nie_ma "db-connection-stats: bez odeslania do pgbouncera" 'pgbouncer' "$out"
     _diag_ma "db-connection-stats: idle in transaction" 'appserver: transakcja otwarta od 4 min' "$out"
 
     out="$(BPP_DIAG_FIXTURES="$fx" bash "$REPO_DIR/scripts/show-request-stats.sh" 2>&1)" \
@@ -2600,6 +2554,33 @@ test_ostrzezenie_polityki_hasel() {
     out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --missing 2>&1 </dev/null)" \
         || fail "hasla: configure.sh --missing zakonczyl sie bledem"
     _diag_ma "hasla: make up (--missing) tez ostrzega" 'UWAGA: niezgodna polityka hasel' "$out"
+    rm -rf "$cfg"
+}
+
+# Pozostalosci po pgbouncerze w .env: ostrzezenie (make up / config-check),
+# nie blad — instalacja po `git pull` ma dzialac bez recznej edycji .env.
+test_ostrzezenie_po_pgbouncerze() {
+    yellow "=== Test: ostrzezenie o zmiennych po pgbouncerze (config-check / make up) ==="
+    local cfg out sc="$REPO_DIR/scripts/configure.sh"
+
+    cfg="$(mktemp -d)"
+    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\nEMAIL_URL=smtp+tls://smtp.example.pl:587\nDJANGO_BPP_DB_HOST=dbserver\nBPP_APPSERVER_DB_POOL=1\n' > "$cfg/.env"
+    out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)" || true
+    _diag_nie_ma "pgbouncer: brak ostrzezenia bez starych zmiennych" 'pgbouncera' "$out"
+
+    printf 'BPP_APPSERVER_DB_HOST=pgbouncer\nBPP_APPSERVER_DB_PORT=6432\nPGBOUNCER_POOL_SIZE=50\n' >> "$cfg/.env"
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
+        pass "pgbouncer: ostrzezenie nie zmienia wyniku config-check"
+    else
+        fail "pgbouncer: stare zmienne zablokowaly config-check"
+    fi
+    _diag_ma "pgbouncer: lista ignorowanych zmiennych" 'UWAGA: pgbouncera nie ma juz.*BPP_APPSERVER_DB_HOST BPP_APPSERVER_DB_PORT PGBOUNCER_POOL_SIZE sa ignorowane' "$out"
+    _diag_nie_ma "pgbouncer: =pgbouncer to nie przekierowanie" 'BPP_APPSERVER_DB_HOST=pgbouncer nie dziala' "$out"
+
+    sed -i.bak 's/^BPP_APPSERVER_DB_HOST=.*/BPP_APPSERVER_DB_HOST=inna-baza/' "$cfg/.env"
+    out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --missing 2>&1 </dev/null)" \
+        || fail "pgbouncer: configure.sh --missing zakonczyl sie bledem"
+    _diag_ma "pgbouncer: make up (--missing) mowi, dokad laczy sie appserver" 'BPP_APPSERVER_DB_HOST=inna-baza nie dziala .*DJANGO_BPP_DB_HOST=dbserver' "$out"
     rm -rf "$cfg"
 }
 
@@ -3899,7 +3880,7 @@ $out"
 }
 
 test_db_budget() {
-    yellow "=== Test: budzet polaczen (scripts/db-budget.sh -> pgbouncer, nginx) ==="
+    yellow "=== Test: budzet polaczen (scripts/db-budget.sh -> pula appservera, nginx) ==="
     local tmp out rc
     tmp="$(mktemp -d)"
     mkdir -p "$tmp/cfg" "$tmp/ngx"
@@ -3909,42 +3890,57 @@ test_db_budget() {
     _wart() { grep -E "^$1=" "$tmp/cfg/.env" | tail -1 | cut -d= -f2-; }
     _jest() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (jest '$2', oczekiwano '$3')"; fi; }
 
-    # Domyslny dbserver (2g): budzet nie obniza niczego
-    printf 'X=1\n' > "$tmp/cfg/.env"
+    # Domyslne (2g, pula w procesie WLACZONA domyslnie, 2 x 15): sufitem nginksa
+    # jest pula appservera, nie 60 (ponad pule PoolTimeout -> 500 po 10 s).
+    # Pozostalosc po pgbouncerze (BPP_BUDGET_POOL) znika z .env.
+    printf 'X=1\nBPP_BUDGET_POOL=80\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
-    _jest "2g: pula = domyslne 80"  "$(_wart BPP_BUDGET_POOL)"       "80"
-    _jest "2g: nginx = domyslne 60" "$(_wart BPP_BUDGET_NGINX_CONN)" "60"
-
-    # Mala baza: autotune 47 polaczen - rezerwa 40 -> pula 10, nginx <= pula
-    printf 'DBSERVER_MEM_LIMIT=512m\n' > "$tmp/cfg/.env"
-    _bud --zapisz >/dev/null
-    _jest "512m: pula przycieta do 10"       "$(_wart BPP_BUDGET_POOL)"       "10"
-    _jest "512m: nginx nie wiecej niz pula"  "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
+    _jest "domyslne: nginx = pula appservera 30" "$(_wart BPP_BUDGET_NGINX_CONN)" "30"
+    _jest "BPP_BUDGET_POOL (pgbouncer) usuniety z .env" "$(grep -c '^BPP_BUDGET_POOL=' "$tmp/cfg/.env" || true)" "0"
     out="$(_bud --zapisz)"
     _jest "drugi --zapisz bez zmian: cisza"  "$out" ""
 
-    # Pula w procesie appservera (BPP_APPSERVER_DB_POOL): sufit nginksa to
-    # WEB_CONCURRENCY x DJANGO_BPP_DB_POOL_MAX_SIZE (incydent UP Lublin
-    # 13.12.2026: nginx 60 naraz, pula 2 x 10 = 20, ponad to PoolTimeout -> 500)
+    # Pula wylaczona (2g): bez puli kazde zadanie to wlasne polaczenie —
+    # sufitem max_connections - rezerwa (189 - 40), czyli domyslne 60.
     printf 'BPP_APPSERVER_DB_POOL=false\nWEB_CONCURRENCY=2\n' > "$tmp/cfg/.env"
     out="$(_bud --zapisz)"
-    _jest "pula appservera wylaczona: nginx bez zmian 60" "$(_wart BPP_BUDGET_NGINX_CONN)" "60"
-    if grep -q "appservera" <<<"$out"; then fail "pula wylaczona: zbedny komunikat o puli appservera"; else pass "pula wylaczona: brak komunikatu o puli appservera"; fi
-    printf 'BPP_APPSERVER_DB_POOL=1\n' > "$tmp/cfg/.env"
+    _jest "pula wylaczona: nginx 60" "$(_wart BPP_BUDGET_NGINX_CONN)" "60"
+    if grep -q "pula appservera" <<<"$out"; then fail "pula wylaczona: zbedny komunikat o puli appservera"; else pass "pula wylaczona: brak komunikatu o puli appservera"; fi
+    printf 'BPP_APPSERVER_DB_POOL=0\n' > "$tmp/cfg/.env"
+    out="$(_bud)"
+    if grep -q "pula w procesie appservera *wylaczona" <<<"$out"; then
+        pass "BPP_APPSERVER_DB_POOL=0: make db-budget pokazuje pule wylaczona"
+    else
+        fail "BPP_APPSERVER_DB_POOL=0: $out"
+    fi
+
+    # Mala baza bez puli: autotune 47 - rezerwa 40 -> min. 10 dla appservera
+    printf 'DBSERVER_MEM_LIMIT=512m\nBPP_APPSERVER_DB_POOL=no\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
-    _jest "pula appservera, domyslne 1 x 10: nginx 10" "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
-    _jest "pula appservera nie rusza puli pgbouncera"  "$(_wart BPP_BUDGET_POOL)"       "80"
-    printf 'BPP_APPSERVER_DB_POOL=True\nWEB_CONCURRENCY=2\nBPP_APPSERVER_DB_HOST=dbserver\nBPP_APPSERVER_DB_PORT=5432\n' > "$tmp/cfg/.env"
+    _jest "512m bez puli: nginx 10" "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
+    echo "BPP_NGINX_GLOBAL_CONN=60" >> "$tmp/cfg/.env"
+    out="$(_bud)"
+    if grep -q "OSTRZEZENIE: nginx wpuszcza 60 zadan naraz, a dla appservera bez puli zostaje 10" <<<"$out"; then
+        pass "bez puli: jawny nginx ponad max_connections - rezerwa: ostrzezenie"
+    else
+        fail "bez puli: jawny nginx ponad max_connections - rezerwa: brak ostrzezenia ($out)"
+    fi
+
+    # Pula WEB_CONCURRENCY x DJANGO_BPP_DB_POOL_MAX_SIZE (incydent 13.12.2026:
+    # nginx 60 naraz, pula 2 x 10 = 20, ponad to PoolTimeout -> 500). Stare
+    # BPP_APPSERVER_DB_HOST/_PORT z .env niczego nie zmieniaja.
+    printf 'BPP_APPSERVER_DB_POOL=True\nWEB_CONCURRENCY=2\nDJANGO_BPP_DB_POOL_MAX_SIZE=10\nBPP_APPSERVER_DB_HOST=dbserver\nBPP_APPSERVER_DB_PORT=5432\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
     _jest "pula appservera, WEB_CONCURRENCY=2: nginx 20" "$(_wart BPP_BUDGET_NGINX_CONN)" "20"
     out="$(_bud)"
     if grep -q "pula w procesie appservera *20 *(WEB_CONCURRENCY 2 x DJANGO_BPP_DB_POOL_MAX_SIZE 10" <<<"$out" \
-        && grep -q "appserver -> baza *wprost (BPP_APPSERVER_DB_HOST=dbserver)" <<<"$out"; then
-        pass "make db-budget pokazuje galaz appserver -> pula w procesie -> baza"
+        && grep -q "dla appservera *149 " <<<"$out"; then
+        pass "make db-budget pokazuje max_connections -> dla appservera -> pula w procesie"
     else
         fail "make db-budget nie pokazuje puli appservera: $out"
     fi
     if grep -q "OSTRZEZENIE" <<<"$out"; then fail "pula 20 w budzecie: zbedne ostrzezenie"; else pass "pula 20 w budzecie: bez ostrzezen"; fi
+    if grep -qi "pgbouncer" <<<"$out"; then fail "make db-budget dalej mowi o pgbouncerze"; else pass "make db-budget bez pgbouncera"; fi
     echo "BPP_NGINX_GLOBAL_CONN=60" >> "$tmp/cfg/.env"
     out="$(_bud)"
     if grep -q "OSTRZEZENIE: nginx wpuszcza 60 zadan naraz, a pula w procesie appservera ma 20" <<<"$out"; then
@@ -3952,53 +3948,31 @@ test_db_budget() {
     else
         fail "jawny BPP_NGINX_GLOBAL_CONN ponad pule appservera: brak ostrzezenia ($out)"
     fi
-    if grep -q "pula ma 80 polaczen" <<<"$out"; then
-        fail "appserver wprost do bazy: zbedne ostrzezenie o puli pgbouncera"
-    else
-        pass "appserver wprost do bazy: bez ostrzezenia o puli pgbouncera"
-    fi
-    # Wprost do malej bazy: 47 max_connections - rezerwa 40 = 7 < pula 10
-    printf 'DBSERVER_MEM_LIMIT=512m\nBPP_APPSERVER_DB_POOL=1\nBPP_APPSERVER_DB_HOST=dbserver\n' > "$tmp/cfg/.env"
+    # Mala baza z pula: 47 max_connections - rezerwa 40 = 7 < pula 30
+    printf 'DBSERVER_MEM_LIMIT=512m\n' > "$tmp/cfg/.env"
     out="$(_bud)"
-    if grep -q "OSTRZEZENIE: pula w procesie appservera (10 polaczen wprost do bazy) nie miesci sie w max_connections 47 minus rezerwa 40" <<<"$out"; then
+    if grep -q "OSTRZEZENIE: pula w procesie appservera (30 polaczen) nie miesci sie w max_connections 47 minus rezerwa 40" <<<"$out"; then
         pass "pula appservera ponad max_connections - rezerwa: ostrzezenie"
     else
         fail "pula appservera ponad max_connections - rezerwa: brak ostrzezenia ($out)"
     fi
-    # Przez pgbouncer: pula appservera wieksza od puli pgbouncera
-    printf 'DBSERVER_MEM_LIMIT=512m\nBPP_APPSERVER_DB_POOL=1\nWEB_CONCURRENCY=2\n' > "$tmp/cfg/.env"
-    out="$(_bud)"
-    if grep -q "OSTRZEZENIE: pula w procesie appservera (20 polaczen) jest wieksza od puli pgbouncera (10)" <<<"$out"; then
-        pass "pula appservera ponad pule pgbouncera: ostrzezenie"
-    else
-        fail "pula appservera ponad pule pgbouncera: brak ostrzezenia ($out)"
-    fi
-    # Stan wyjsciowy dla przypadkow nizej: budzet z mala baza w .env
-    printf 'DBSERVER_MEM_LIMIT=512m\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
 
-    # Tryb external bez BPP_DB_RAM: budzet znika (stare wartosci usuniete)
+    # Tryb external bez BPP_DB_RAM: pula appservera dalej obniza nginx (jej
+    # rozmiar znamy z .env)
     echo "BPP_DATABASE_COMPOSE=docker-compose.database.external.yml" > "$tmp/repo.env"
+    printf 'DJANGO_BPP_DB_POOL_MAX_SIZE=6\nWEB_CONCURRENCY=2\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
-    _jest "external bez BPP_DB_RAM: brak budzetu" "$(grep -c '^BPP_BUDGET_' "$tmp/cfg/.env" || true)" "0"
-    # ...ale pula appservera dalej obniza nginx (jej rozmiar znamy z .env)
-    printf 'BPP_APPSERVER_DB_POOL=yes\n' > "$tmp/cfg/.env"
+    _jest "external bez BPP_DB_RAM, pula 2 x 6: nginx 12" "$(_wart BPP_BUDGET_NGINX_CONN)" "12"
+    # ...a bez puli i bez RAM-u budzetu nie ma (stare wartosci usuniete)
+    printf 'BPP_APPSERVER_DB_POOL=off\n' > "$tmp/cfg/.env"
+    printf 'BPP_BUDGET_NGINX_CONN=12\n' >> "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
-    _jest "external bez BPP_DB_RAM, pula appservera: nginx 10" "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
-    _jest "external bez BPP_DB_RAM, pula appservera: bez puli pgbouncera" "$(grep -c '^BPP_BUDGET_POOL=' "$tmp/cfg/.env" || true)" "0"
-    : > "$tmp/cfg/.env"
-    # ...a z BPP_DB_RAM=1G: autotune 100 -> pula 60
-    echo "BPP_DB_RAM=1G" >> "$tmp/cfg/.env"
+    _jest "external bez BPP_DB_RAM, bez puli: brak budzetu" "$(grep -c '^BPP_BUDGET_' "$tmp/cfg/.env" || true)" "0"
+    # ...z BPP_DB_RAM=1G: autotune 100 - 40 -> 60 dla appservera, nginx 60
+    printf 'BPP_APPSERVER_DB_POOL=off\nBPP_DB_RAM=1G\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
-    _jest "external 1G: pula 60" "$(_wart BPP_BUDGET_POOL)" "60"
-    # Jawny nginx ponad pule -> ostrzezenie w make db-budget
-    printf 'BPP_DB_RAM=512M\nBPP_NGINX_GLOBAL_CONN=60\n' > "$tmp/cfg/.env"
-    out="$(_bud)"
-    if grep -q "OSTRZEZENIE: nginx wpuszcza 60" <<<"$out"; then
-        pass "jawny BPP_NGINX_GLOBAL_CONN ponad pule: ostrzezenie"
-    else
-        fail "jawny BPP_NGINX_GLOBAL_CONN ponad pule: brak ostrzezenia"
-    fi
+    _jest "external 1G bez puli: nginx 60" "$(_wart BPP_BUDGET_NGINX_CONN)" "60"
 
     # Fail-open: brak .env nie wywraca make up
     rc=0; BPP_CONFIGS_DIR="$tmp/brak" bash "$REPO_DIR/scripts/db-budget.sh" --zapisz >/dev/null 2>&1 || rc=$?
@@ -4013,15 +3987,6 @@ test_db_budget() {
     _jest "nginx: jawne 60 wygrywa z budzetem"  "$(_ngx BPP_BUDGET_NGINX_CONN=10 BPP_NGINX_GLOBAL_CONN=60)" "60"
     _jest "nginx: budzet nie podnosi ponad 60"  "$(_ngx BPP_BUDGET_NGINX_CONN=100)"                         "60"
     _jest "nginx: jawne 0 = wylaczone"          "$(_ngx BPP_BUDGET_NGINX_CONN=10 BPP_NGINX_GLOBAL_CONN=0)"  ""
-
-    # pgbouncer: jawne PGBOUNCER_POOL_SIZE > budzet > 80
-    local blok
-    blok="$(sed -n '/^liczba_lub_domyslna() {/,/^}/p; /^DOMYSLNA_PULA=/,/^PULA=/p' "$REPO_DIR/pgbouncer/entrypoint.sh")"
-    # shellcheck disable=SC2016  # $1/$PULA rozwija sh -c, nie ten skrypt
-    _pula() { env -i PATH="$PATH" "$@" sh -c 'log() { :; }; eval "$1"; echo "$PULA"' sh "$blok"; }
-    _jest "pgbouncer: bez budzetu 80"     "$(_pula)"                                          "80"
-    _jest "pgbouncer: budzet 10"          "$(_pula BPP_BUDGET_POOL=10)"                       "10"
-    _jest "pgbouncer: jawna pula wygrywa" "$(_pula BPP_BUDGET_POOL=10 PGBOUNCER_POOL_SIZE=50)" "50"
 
     assert_file_contains "make up przelicza budzet (ensure-config-files)" \
         'scripts/db-budget.sh --zapisz' "$REPO_DIR/mk/configs.mk"
@@ -4259,7 +4224,10 @@ _make_compose_override() {
 # Graf jak na produkcji (etykiety com.docker.compose.depends_on, format Compose).
 # ofelia i denorm-queue celowo PRZED swoimi zaleznosciami: jednoprzebiegowe
 # domkniecie (bez petli do punktu stalego) by je zgubilo.
-STOP_CONSUMERS_GRAPH='ofelia|appserver:service_started:false\ndenorm-queue|workerserver:service_healthy:false\ndbserver|\npgbouncer|dbserver:service_healthy:false\nredis|\nappserver|redis:service_healthy:false,dbserver:service_healthy:false,pgbouncer:service_healthy:false\nauthserver|dbserver:service_healthy:false,redis:service_healthy:false\nworkerserver|appserver:service_healthy:false,redis:service_healthy:false\ncelerybeat|redis:service_healthy:false,appserver:service_started:false\nflower|redis:service_healthy:false\nwebserver|webserver-init:service_completed_successfully:false\ngrafana|loki:service_started:false\nloki|\nbackup-runner|\nrclone|\nmotyw-kompilator|\nhtml2docx|\n'
+STOP_CONSUMERS_GRAPH='ofelia|appserver:service_started:false\ndenorm-queue|workerserver:service_healthy:false\ndbserver|\nredis|\nappserver|redis:service_healthy:false,dbserver:service_healthy:false\nauthserver|dbserver:service_healthy:false,redis:service_healthy:false\nworkerserver|appserver:service_healthy:false,redis:service_healthy:false\ncelerybeat|redis:service_healthy:false,appserver:service_started:false\nflower|redis:service_healthy:false\nwebserver|webserver-init:service_completed_successfully:false\ngrafana|loki:service_started:false\nloki|\nbackup-runner|\nrclone|\nmotyw-kompilator|\nhtml2docx|\n'
+# Stan sprzed usuniecia pgbouncera: dziala jeszcze jego kontener (sierota —
+# uslugi nie ma juz w compose), a etykieta appservera wskazuje na pgbouncer.
+STOP_CONSUMERS_GRAPH_SIEROTA='ofelia|appserver:service_started:false\ndenorm-queue|workerserver:service_healthy:false\ndbserver|\npgbouncer|dbserver:service_healthy:false\nredis|\nappserver|redis:service_healthy:false,dbserver:service_healthy:false,pgbouncer:service_healthy:false\nauthserver|dbserver:service_healthy:false,redis:service_healthy:false\nworkerserver|appserver:service_healthy:false,redis:service_healthy:false\ncelerybeat|redis:service_healthy:false,appserver:service_started:false\nflower|redis:service_healthy:false\nwebserver|webserver-init:service_completed_successfully:false\ngrafana|loki:service_started:false\nloki|\nbackup-runner|\nrclone|\nmotyw-kompilator|\nhtml2docx|\n'
 
 test_stop_db_consumers() {
     yellow "=== Test: stop-db-consumers.sh — kogo zatrzymuje przed odtworzeniem ==="
@@ -4279,6 +4247,21 @@ test_stop_db_consumers() {
         fail "lista zatrzymywanych uslug: '$stopline' ($out)"
     fi
     if [ "$rc" -eq 0 ]; then pass "pelny stack: exit 0"; else fail "pelny stack: exit $rc"; fi
+
+    # 1b. Pierwszy deploy po usunieciu pgbouncera: jego kontener-sierota tez
+    # zalezy od dbserver; starszy Compose moglby na `compose stop pgbouncer`
+    # odpowiedziec "no such service" i zgubic cala liste. Filtr po
+    # `compose config --services`.
+    : > "$MOCK_LOG"
+    PATH="$t/bin:$PATH" MOCK_IDS="a b c" MOCK_GRAPH="$STOP_CONSUMERS_GRAPH_SIEROTA" \
+        MOCK_SERVICES="ofelia denorm-queue dbserver redis appserver authserver workerserver celerybeat flower webserver" \
+        bash "$REPO_DIR/scripts/stop-db-consumers.sh" >/dev/null 2>&1
+    stopline="$(grep '^compose stop' "$MOCK_LOG" || true)"
+    if [ "$stopline" = "compose stop -t 30 appserver authserver celerybeat denorm-queue flower ofelia workerserver" ]; then
+        pass "sierota pgbouncer: pominieta, konsumenci dalej zatrzymani"
+    else
+        fail "sierota pgbouncer: lista zatrzymywanych '$stopline'"
+    fi
 
     # 2. Swieza instalacja: brak kontenerow -> exit 0, zadnego stop.
     : > "$MOCK_LOG"
@@ -4335,7 +4318,7 @@ test_up_stops_consumers_first() {
     # Prerekwizyty (walidacja .env, pytania, rendering configow) maja wlasne testy;
     # tu liczy sie sama recepta `up`.
     PATH="$WORK_DIR/bin:$PATH" MOCK_IDS="a b" MOCK_GRAPH="$STOP_CONSUMERS_GRAPH" \
-        MOCK_SERVICES="dbserver redis pgbouncer appserver webserver workerserver" \
+        MOCK_SERVICES="dbserver redis appserver webserver workerserver" \
         BPP_SKIP_HEALTH_GATE=1 BPP_NO_CONFIG_PROMPT=1 \
         make -C "$REPO_COPY" -o validate-env-quotes -o ask-missing-config \
             -o ensure-config-files -o db-autotune-auto -o update-configs ${override:+"$override"} up > "$WORK_DIR/up.out" 2>&1 || up_rc=$?
@@ -4360,14 +4343,14 @@ test_up_stops_consumers_first() {
     infra_up="$(grep -E '^compose up .*dbserver' "$MOCK_LOG" | head -1 || true)"
     rest_up="$(grep -E '^compose up .*--force-recreate' "$MOCK_LOG" | head -1 || true)"
     if [ -n "$infra_up" ] && ! printf '%s' "$infra_up" | grep -q -- '--force-recreate' \
-        && printf '%s' "$infra_up" | grep -q redis && printf '%s' "$infra_up" | grep -q pgbouncer; then
-        pass "make up: dbserver/redis/pgbouncer bez --force-recreate ($infra_up)"
+        && printf '%s' "$infra_up" | grep -q redis && ! printf '%s' "$infra_up" | grep -q pgbouncer; then
+        pass "make up: dbserver/redis bez --force-recreate ($infra_up)"
     else
         fail "make up: infrastruktura odtwarzana na sile albo pominieta ('$infra_up')"
     fi
     if printf '%s' "$rest_up" | grep -qE ' appserver( |$)' && printf '%s' "$rest_up" | grep -qE ' webserver( |$)' \
-        && ! printf '%s' "$rest_up" | grep -qE ' (dbserver|redis|pgbouncer)( |$)'; then
-        pass "make up: --force-recreate dla reszty, bez dbserver/redis/pgbouncer"
+        && ! printf '%s' "$rest_up" | grep -qE ' (dbserver|redis)( |$)'; then
+        pass "make up: --force-recreate dla reszty, bez dbserver/redis"
     else
         fail "make up: zla lista --force-recreate ('$rest_up')"
     fi
@@ -4388,8 +4371,8 @@ test_up_stops_consumers_first() {
     cleanup_temp
 }
 
-# scripts/infra-files-hash.sh: suma plikow startowych dbserver/pgbouncer w .env
-# + label w compose. Bez niej zmiana autotune/entrypointu pgbouncera po `git pull`
+# scripts/infra-files-hash.sh: suma plikow startowych dbservera w .env
+# + label w compose. Bez niej zmiana autotune po `git pull`
 # nie dotarlaby do kontenera (make up nie odtwarza ich na sile).
 test_env_perms() {
     yellow "=== Test: ensure-config-files — .env i kopie .env.* bez praw grupy/innych ==="
@@ -4493,14 +4476,13 @@ test_env_perms() {
 }
 
 test_infra_files_hash() {
-    yellow "=== Test: infra-files-hash.sh — suma plikow startowych dbserver/pgbouncer ==="
+    yellow "=== Test: infra-files-hash.sh — suma plikow startowych dbservera ==="
     local t r env h1 h2
     t=$(mktemp -d)
     r="$t/repo"
-    mkdir -p "$r/scripts" "$r/dbserver" "$r/pgbouncer" "$t/cfg"
+    mkdir -p "$r/scripts" "$r/dbserver" "$t/cfg"
     cp "$REPO_DIR/scripts/infra-files-hash.sh" "$r/scripts/"
     cp "$REPO_DIR/dbserver/"*.sh "$r/dbserver/"
-    cp "$REPO_DIR/pgbouncer/entrypoint.sh" "$r/pgbouncer/"
     env="$t/cfg/.env"
     printf 'A=1\nB=2' > "$env"   # bez konca linii: wpis nie moze sie skleic
 
@@ -4520,7 +4502,7 @@ test_infra_files_hash() {
     fi
 
     local f
-    for f in dbserver/autotune.sh dbserver/docker-entrypoint-autotune.sh dbserver/conf-z-env.sh pgbouncer/entrypoint.sh; do
+    for f in dbserver/autotune.sh dbserver/docker-entrypoint-autotune.sh dbserver/conf-z-env.sh; do
         echo "# zmiana" >> "$r/$f"
         BPP_CONFIGS_DIR="$t/cfg" bash "$r/scripts/infra-files-hash.sh" --zapisz >/dev/null 2>&1
         h2="$(grep '^BPP_INFRA_FILES_HASH=' "$env" | cut -d= -f2)"
@@ -4540,7 +4522,7 @@ test_infra_files_hash() {
     local rc
     BPP_CONFIGS_DIR="$t/brak" bash "$r/scripts/infra-files-hash.sh" --zapisz >/dev/null 2>&1; rc=$?
     if [ "$rc" -eq 0 ]; then pass "fail-open bez .env"; else fail "fail-open bez .env (exit $rc)"; fi
-    rm -f "$r/pgbouncer/entrypoint.sh"
+    rm -f "$r/dbserver/conf-z-env.sh"
     cp "$env" "$t/env.przed"
     BPP_CONFIGS_DIR="$t/cfg" bash "$r/scripts/infra-files-hash.sh" --zapisz >/dev/null 2>&1; rc=$?
     if [ "$rc" -eq 0 ] && cmp -s "$env" "$t/env.przed"; then
@@ -4550,15 +4532,11 @@ test_infra_files_hash() {
     fi
     rm -rf "$t"
 
-    # Label w obu uslugach (to on, nie env, jest kontraktem wymuszajacym recreate).
+    # Label w usludze (to on, nie env, jest kontraktem wymuszajacym recreate).
     # shellcheck disable=SC2016  # wzorzec doslowny
     assert_svc_contains "dbserver: label z BPP_INFRA_FILES_HASH" \
         'pl.iplweb.bpp.pliki-startowe: "${BPP_INFRA_FILES_HASH:-}"' \
         "$(svc_block dbserver "$REPO_DIR/docker-compose.database.yml")"
-    # shellcheck disable=SC2016  # wzorzec doslowny
-    assert_svc_contains "pgbouncer: label z BPP_INFRA_FILES_HASH" \
-        'pl.iplweb.bpp.pliki-startowe: "${BPP_INFRA_FILES_HASH:-}"' \
-        "$(svc_block pgbouncer "$REPO_DIR/docker-compose.pgbouncer.yml")"
     assert_file_contains "ensure-config-files liczy sume (prerekwizyt make up)" \
         'scripts/infra-files-hash.sh --zapisz' "$REPO_DIR/mk/configs.mk"
 }
@@ -4580,7 +4558,7 @@ test_waf_audit_only_rules
 test_nginx_global_limits_wired
 test_nginx2root_guard
 test_waf_whoami_zakres
-test_pgbouncer_compose
+test_appserver_bez_pgbouncera
 test_pula_polaczen_appserver
 test_external_sentinel_logs_in
 test_ofelia_restart_signals
@@ -4616,6 +4594,7 @@ test_configure_rate_limits
 test_configure_registry
 test_config_check_email_url
 test_ostrzezenie_polityki_hasel
+test_ostrzezenie_po_pgbouncerze
 test_config_backup_script
 test_restore_config
 test_restore_config_first_run
