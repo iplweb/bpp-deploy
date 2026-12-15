@@ -3890,12 +3890,12 @@ test_db_budget() {
     _wart() { grep -E "^$1=" "$tmp/cfg/.env" | tail -1 | cut -d= -f2-; }
     _jest() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (jest '$2', oczekiwano '$3')"; fi; }
 
-    # Domyslne (2g, pula w procesie WLACZONA domyslnie, 1 x 10): sufitem nginksa
+    # Domyslne (2g, pula w procesie WLACZONA domyslnie, 2 x 15): sufitem nginksa
     # jest pula appservera, nie 60 (ponad pule PoolTimeout -> 500 po 10 s).
     # Pozostalosc po pgbouncerze (BPP_BUDGET_POOL) znika z .env.
     printf 'X=1\nBPP_BUDGET_POOL=80\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
-    _jest "domyslne: nginx = pula appservera 10" "$(_wart BPP_BUDGET_NGINX_CONN)" "10"
+    _jest "domyslne: nginx = pula appservera 30" "$(_wart BPP_BUDGET_NGINX_CONN)" "30"
     _jest "BPP_BUDGET_POOL (pgbouncer) usuniety z .env" "$(grep -c '^BPP_BUDGET_POOL=' "$tmp/cfg/.env" || true)" "0"
     out="$(_bud --zapisz)"
     _jest "drugi --zapisz bez zmian: cisza"  "$out" ""
@@ -3929,7 +3929,7 @@ test_db_budget() {
     # Pula WEB_CONCURRENCY x DJANGO_BPP_DB_POOL_MAX_SIZE (incydent 13.12.2026:
     # nginx 60 naraz, pula 2 x 10 = 20, ponad to PoolTimeout -> 500). Stare
     # BPP_APPSERVER_DB_HOST/_PORT z .env niczego nie zmieniaja.
-    printf 'BPP_APPSERVER_DB_POOL=True\nWEB_CONCURRENCY=2\nBPP_APPSERVER_DB_HOST=dbserver\nBPP_APPSERVER_DB_PORT=5432\n' > "$tmp/cfg/.env"
+    printf 'BPP_APPSERVER_DB_POOL=True\nWEB_CONCURRENCY=2\nDJANGO_BPP_DB_POOL_MAX_SIZE=10\nBPP_APPSERVER_DB_HOST=dbserver\nBPP_APPSERVER_DB_PORT=5432\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
     _jest "pula appservera, WEB_CONCURRENCY=2: nginx 20" "$(_wart BPP_BUDGET_NGINX_CONN)" "20"
     out="$(_bud)"
@@ -3948,10 +3948,10 @@ test_db_budget() {
     else
         fail "jawny BPP_NGINX_GLOBAL_CONN ponad pule appservera: brak ostrzezenia ($out)"
     fi
-    # Mala baza z pula: 47 max_connections - rezerwa 40 = 7 < pula 10
+    # Mala baza z pula: 47 max_connections - rezerwa 40 = 7 < pula 30
     printf 'DBSERVER_MEM_LIMIT=512m\n' > "$tmp/cfg/.env"
     out="$(_bud)"
-    if grep -q "OSTRZEZENIE: pula w procesie appservera (10 polaczen) nie miesci sie w max_connections 47 minus rezerwa 40" <<<"$out"; then
+    if grep -q "OSTRZEZENIE: pula w procesie appservera (30 polaczen) nie miesci sie w max_connections 47 minus rezerwa 40" <<<"$out"; then
         pass "pula appservera ponad max_connections - rezerwa: ostrzezenie"
     else
         fail "pula appservera ponad max_connections - rezerwa: brak ostrzezenia ($out)"

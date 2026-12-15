@@ -185,7 +185,7 @@ Szczegóły: [Autotune dla bazy zewnętrznej](postgresql.md#autotune-external).
 
 **Ile połączeń potrzebuje BPP.** Na `max_connections` składają się:
 
-- pula appservera (`WEB_CONCURRENCY` × `DJANGO_BPP_DB_POOL_MAX_SIZE`, domyślnie 1 × 10),
+- pula appservera (`WEB_CONCURRENCY` × `DJANGO_BPP_DB_POOL_MAX_SIZE`, domyślnie 2 × 15),
 - połączenia bez puli: Celery (ok. ¾ rdzeni hosta BPP), denorm-queue,
   celerybeat, authserver, Netdata, backup, sesje administracyjne,
 - 3 sloty zarezerwowane dla superusera (`superuser_reserved_connections`).

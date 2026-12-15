@@ -181,7 +181,7 @@ działa niezależnie od sposobu startu. Sterujesz nią przez `.env` (zmienne
 ### appserver — `WEB_CONCURRENCY` (gunicorn)
 
 `appserver` to osobny model: gunicorn z async `UvicornWorker`. `WEB_CONCURRENCY`
-(domyślnie **1** w obrazie) = liczba procesów gunicorna, każdy ~200 MB. Async worker
+(domyślnie **2** z `docker-compose.application.yml`; sam obraz: 1) = liczba procesów gunicorna, każdy ~200 MB. Async worker
 obsługuje wiele połączeń na proces, więc **nie potrzebujesz wielu** — 1–2 wystarczają,
 zwłaszcza gdy ciężką robotę pchasz na Celery. To ręczny knob w `.env`; skaluj w górę
 tylko jeśli zależy Ci na odporności na blokady CPU lub mniejszych rozłączeniach
@@ -207,7 +207,7 @@ floodzie baza kończy na `too many clients` (incydent z 27.09.2026 —
 
 Appserver ma [pulę połączeń z bazą w procesie](pula-polaczen.md) (domyślnie
 włączona, `BPP_APPSERVER_DB_POOL`). Sufit połączeń to `WEB_CONCURRENCY` ×
-`DJANGO_BPP_DB_POOL_MAX_SIZE` (domyślnie 1 × 10); musi się zmieścić
+`DJANGO_BPP_DB_POOL_MAX_SIZE` (domyślnie 2 × 15); musi się zmieścić
 w `max_connections` razem z usługami bez puli. Łańcuch zależności:
 `DBSERVER_MEM_LIMIT` → autotune `max_connections` (100 na 1 GB, maks. 250) →
 minus rezerwa `max(40, 20 + 0,75 × rdzenie)` → pula appservera → limit nginksa

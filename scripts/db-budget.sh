@@ -19,7 +19,8 @@
 #   rezerwa         = max(40, 20 + 3/4 x rdzenie)   (Celery, denorm, beat,
 #                     authserver, monitoring, superuser — lacza sie bez puli)
 #   dla appservera  = max(10, max_connections - rezerwa)
-#   pula appservera = WEB_CONCURRENCY|1 x DJANGO_BPP_DB_POOL_MAX_SIZE|10
+#   pula appservera = WEB_CONCURRENCY|2 x DJANGO_BPP_DB_POOL_MAX_SIZE|15
+#                     (domyslne z docker-compose.application.yml)
 #                     (pula w procesie, domyslnie wlaczona: BPP_APPSERVER_DB_POOL)
 #   nginx naraz     = min(BPP_NGINX_GLOBAL_CONN|60, dla appservera, pula appservera)
 #
@@ -181,9 +182,9 @@ if [ -n "$_wl" ]; then
     esac
 fi
 APP_PROCESY="$(liczba "$(get WEB_CONCURRENCY)")"
-[ -n "$APP_PROCESY" ] && [ "$APP_PROCESY" -ge 1 ] || APP_PROCESY=1        # domyslne obrazu BPP
+[ -n "$APP_PROCESY" ] && [ "$APP_PROCESY" -ge 1 ] || APP_PROCESY=2        # domyslne z docker-compose.application.yml
 APP_MAX="$(liczba "$(get DJANGO_BPP_DB_POOL_MAX_SIZE)")"
-[ -n "$APP_MAX" ] && [ "$APP_MAX" -ge 1 ] || APP_MAX=10                    # domyslne BPP
+[ -n "$APP_MAX" ] && [ "$APP_MAX" -ge 1 ] || APP_MAX=15                    # domyslne z docker-compose.application.yml
 APP_TIMEOUT="$(liczba "$(get DJANGO_BPP_DB_POOL_TIMEOUT)")"; APP_TIMEOUT="${APP_TIMEOUT:-10}"
 PULA_APP=""
 [ "$PULA_APP_WL" -eq 1 ] && PULA_APP=$(( APP_PROCESY * APP_MAX ))

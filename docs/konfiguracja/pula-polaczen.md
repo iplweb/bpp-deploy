@@ -38,12 +38,14 @@ z `dbserver` albo z [bazą zewnętrzną](baza-zewnetrzna.md).
 |---|---|---|
 | `BPP_APPSERVER_DB_POOL` | `true` | pula w procesie appservera; `0`/`false` = wyłączona |
 | `DJANGO_BPP_DB_POOL_MIN_SIZE` | `2` | ile połączeń pula trzyma zawsze otwartych (na proces) |
-| `DJANGO_BPP_DB_POOL_MAX_SIZE` | `10` | maks. połączeń puli **na proces** appservera |
+| `DJANGO_BPP_DB_POOL_MAX_SIZE` | `15` | maks. połączeń puli **na proces** appservera |
 | `DJANGO_BPP_DB_POOL_TIMEOUT` | `10` | ile sekund żądanie czeka na wolne połączenie, zanim dostanie 500 (`PoolTimeout`) |
 | `DJANGO_BPP_DB_POOL_MAX_LIFETIME` | `3600` | po ilu sekundach pula wymienia połączenie na nowe |
-| `WEB_CONCURRENCY` | `1` | liczba procesów appservera — każdy ma własną pulę |
+| `WEB_CONCURRENCY` | `2` | liczba procesów appservera — każdy ma własną pulę |
 
-Wartości domyślne `DJANGO_BPP_DB_POOL_*` pochodzą z BPP; bez puli nic nie robią.
+`WEB_CONCURRENCY` i `DJANGO_BPP_DB_POOL_MAX_SIZE` ustawia bpp-deploy
+(`docker-compose.application.yml`; sam obraz BPP dałby 1 × 10), pozostałe
+`DJANGO_BPP_DB_POOL_*` pochodzą z BPP; bez puli nic nie robią.
 Po zmianie: `make up` (albo `docker compose up -d --no-deps appserver`).
 
 **Nie** wpisuj `DJANGO_BPP_DB_POOL` wprost do `.env` — dostałyby ją wszystkie
@@ -63,7 +65,7 @@ z psycopg 3 — zmienną ignoruje i łączy się z bazą wprost, bez puli.
 ## Pula jest sufitem równoczesnych żądań
 
 Appserver ma najwyżej `WEB_CONCURRENCY` × `DJANGO_BPP_DB_POOL_MAX_SIZE`
-połączeń (domyślnie 1 × 10; przy `WEB_CONCURRENCY=2` — 20). Żądanie ponad ten
+połączeń (domyślnie 2 × 15 = 30; przy `WEB_CONCURRENCY=4` — 60). Żądanie ponad ten
 sufit czeka na wolne połączenie `DJANGO_BPP_DB_POOL_TIMEOUT` (10 s) i kończy
 się błędem 500 (`PoolTimeout`). Dlatego [budżet połączeń](#budzet-polaczen)
 obniża limit nginksa do rozmiaru puli: nadmiar dostaje od razu 429, a nie 500
@@ -125,8 +127,8 @@ Zasady:
   edytuj go**, jest przeliczany przy każdym `make up`. Dawne `BPP_BUDGET_POOL`
   (pula pgbouncera) `make up` usuwa samo.
 
-Przykład: domyślne ustawienia (pula 1 × 10) → nginx przepuszcza 10 żądań
-naraz, jedenaste dostaje 429 od razu. `WEB_CONCURRENCY=2` i
+Przykład: domyślne ustawienia (pula 2 × 15) → nginx przepuszcza 30 żądań
+naraz, trzydzieste pierwsze dostaje 429 od razu. `WEB_CONCURRENCY=2` i
 `DJANGO_BPP_DB_POOL_MAX_SIZE=6` → pula 12 → nginx 12.
 
 Przykład bez puli: baza w Dockerze z `DBSERVER_MEM_LIMIT=512m` →
