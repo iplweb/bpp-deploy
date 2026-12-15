@@ -9,7 +9,6 @@
 | **appserver** | Serwer aplikacji Django + migracje |
 | **authserver** | Django auth proxy dla nginx — bez migracji/collectstatic, startuje w sekundy |
 | **dbserver** | PostgreSQL + denormalizacja |
-| **pgbouncer** | Pula połączeń PostgreSQL (tryb `session`) — **wyłącznie** dla appservera; reszta łączy się bezpośrednio ([pgbouncer](../konfiguracja/pgbouncer.md)) |
 | **webserver** | Nginx (reverse proxy + static files) |
 | **redis** | Cache, broker Celery i result backend |
 
@@ -89,12 +88,12 @@ Compose'owe `profiles:` trzymają te usługi poza domyślnym `docker compose up`
   `appserver` healthy (tranzytywnie `dbserver`).
 - `denorm-queue` wymaga `workerserver` healthy.
 - `celerybeat` używa `service_started` (nie `_healthy`) dla `appserver` — szybszy start.
-- `pgbouncer` czeka na `dbserver` healthy (w trybie bazy zewnętrznej to sentinel sondujący
-  prawdziwą bazę); `appserver` czeka na `pgbouncer` healthy — jak na `dbserver`.
+- `appserver` łączy się z bazą wprost, z [pulą połączeń w procesie](../konfiguracja/pula-polaczen.md)
+  (domyślnie włączona); pozostałe usługi — bez puli.
 - Przy **odtwarzaniu** (`make up`) kolejność jest odwrotna niż przy starcie: najpierw
-  zatrzymywani są konsumenci bazy i Redisa, dopiero potem odtwarzane `dbserver`,
-  `redis` i `pgbouncer` — inaczej działająca aplikacja traci bazę spod nóg
+  zatrzymywani są konsumenci bazy i Redisa, dopiero potem odtwarzane `dbserver`
+  i `redis` — inaczej działająca aplikacja traci bazę spod nóg
   ([szczegóły](../rozwoj/pulapki-wdrozenia.md#kolejnosc-restartu)).
-- `dbserver`, `redis` i `pgbouncer` nie są przy `make up` odtwarzane na siłę —
+- `dbserver` i `redis` nie są przy `make up` odtwarzane na siłę —
   tylko gdy zmieni się ich obraz, konfiguracja albo skrypty startowe
   ([szczegóły](../rozwoj/pulapki-wdrozenia.md#infra-bez-force-recreate)).

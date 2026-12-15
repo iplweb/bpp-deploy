@@ -1,5 +1,9 @@
 # pgbouncer przed PostgreSQL dla appservera — projekt
 
+> **HISTORYCZNE (2026-12).** pgbouncer został usunięty z deploymentu — appserver ma
+> pulę połączeń w procesie (psycopg 3, `DJANGO_BPP_DB_POOL`), domyślnie włączoną.
+> Aktualny opis: `docs/konfiguracja/pula-polaczen.md`. Ten dokument zostaje jako zapis decyzji.
+
 Data: 2026-09-27 · Status: kształt zatwierdzony; wersja 3 po dwóch rundach review, do przeglądu
 
 ## Cel

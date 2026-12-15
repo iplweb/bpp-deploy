@@ -251,7 +251,7 @@ wpada seria błędów, których w działającym systemie nie ma:
 `WorkerShutdown`.
 
 **Przyczyna:** `docker compose up` odtwarza kontenery w
-kolejności zależności — najpierw `dbserver`, `redis`, `pgbouncer`, dopiero potem
+kolejności zależności — najpierw `dbserver` i `redis`, dopiero potem
 ich konsumentów (dawniej na siłę przy każdym `make up`, od
 [tej zmiany](#infra-bez-force-recreate) — przy zmianie obrazu lub konfiguracji). Stary `appserver` i workery Celery żyją więc dalej, kiedy baza
 i Redis już zniknęły (nazwa hosta przestaje się rozwiązywać), i zgłaszają to,
@@ -263,12 +263,15 @@ projekcie Compose (`docker events`): `stop db` → `stop app` → `start db` →
 **Poprawka:** pierwszy krok recepty `up` to `scripts/stop-db-consumers.sh`,
 który robi `docker compose stop -t ${BPP_DEPLOY_STOP_TIMEOUT:-30}` na
 konsumentach. Lista jest **wyliczana**, nie wpisana na sztywno: działające
-kontenery projektu, które przechodnio zależą (`depends_on`) od `dbserver`,
-`redis` albo `pgbouncer` — zależności czytane z labela
+kontenery projektu, które przechodnio zależą (`depends_on`) od `dbserver`
+albo `redis` — zależności czytane z labela
 `com.docker.compose.depends_on`, który Compose nadaje kontenerom. Dziś wychodzi
 `appserver`, `authserver`, `workerserver`, `denorm-queue`, `celerybeat`,
 `flower`, `ofelia` (przez `appserver`) i `workerserver-status`, jeśli akurat
-działa. **Nie** wychodzą: `webserver` (nginx ma pokazywać stronę serwisową),
+działa. Z listy wypadają usługi, których nie ma już w compose (sieroty, np.
+kontener `pgbouncer` po jego usunięciu): Compose 5.8 zatrzymuje sierotę po nazwie
+bez błędu, ale starsza wersja v2 mogłaby odpowiedzieć „no such service” i zgubić
+zatrzymanie całej listy; sierotę i tak usuwa zaraz potem `up --remove-orphans`. **Nie** wychodzą: `webserver` (nginx ma pokazywać stronę serwisową),
 monitoring, `backup-runner`, `rclone`, `html2docx`, `grobid`, `motyw-kompilator` — żaden nie
 ma `depends_on` na bazę/Redisa.
 
@@ -297,8 +300,8 @@ blokowało to też `workerserver` i `appserver` za nim (zmierzone: 30 s przestoj
 więcej). SIGINT Python obsługuje zawsze (`KeyboardInterrupt`): wyjście w < 1 s,
 kod 0. **Nie usuwaj tego „bo domyślny sygnał wystarczy"** — nie wystarcza.
 
-**Wpływ na przerwę — zmierzone na lokalnym stacku** (`dbserver`, `redis`,
-`pgbouncer`, `appserver`, `authserver`, `workerserver`, `denorm-queue`,
+**Wpływ na przerwę — zmierzone na lokalnym stacku** (wtedy jeszcze z pgbouncerem:
+`dbserver`, `redis`, `pgbouncer`, `appserver`, `authserver`, `workerserver`, `denorm-queue`,
 `celerybeat`, `flower`, `ofelia`; obraz BPP 202611.1407):
 
 | | Przed | Po |
@@ -327,14 +330,14 @@ dokładałby przerwę na każdym wywołaniu. Zostaje ryzyko szczątkowe: gdy po 
 zmieni się obraz `redis`/`postgres`, `up-quick` odtworzy go pod działającą
 aplikacją (te same fałszywe błędy, jednorazowo).
 
-### `dbserver`, `redis`, `pgbouncer` bez `--force-recreate` {#infra-bez-force-recreate}
+### `dbserver` i `redis` bez `--force-recreate` {#infra-bez-force-recreate}
 
 `make up` odtwarza **na siłę** (`--force-recreate`) wszystko **poza** stanową
-infrastrukturą. `dbserver`, `redis` i `pgbouncer` idą osobnym
+infrastrukturą. `dbserver` i `redis` idą osobnym
 `docker compose up -d --wait` bez tej flagi — Compose odtwarza je sam, gdy coś
 się w nich naprawdę zmieni. Zysk: baza nie jest restartowana przy każdym
 wdrożeniu (zostaje ciepły cache `shared_buffers`, nie ma ~11 s czekania na
-`dbserver` + `pgbouncer` healthy), a `appserver` wstaje od razu po zatrzymaniu.
+`dbserver` healthy), a `appserver` wstaje od razu po zatrzymaniu.
 
 **Co Compose wykrywa sam** (sprawdzone na Compose 5.8 na zabawkowym projekcie —
 „Running" = bez zmian, „Started/Recreated" = odtworzony):
@@ -353,7 +356,6 @@ wdrożeniu (zostaje ciepły cache `shared_buffers`, nie ma ~11 s czekania na
 | Usługa | Pliki czytane przy starcie | Decyzja |
 |---|---|---|
 | `dbserver` | `dbserver/docker-entrypoint-autotune.sh`, `dbserver/autotune.sh` | bez force; suma plików w labelu |
-| `pgbouncer` | `pgbouncer/entrypoint.sh` (renderuje config z env) | bez force; suma plików w labelu |
 | `redis` | brak (tylko `command` z env + wolumen `/data`) | bez force |
 | `webserver`, `webserver-init` | `defaults/webserver/*`, skrypty `docker-entrypoint.d`, certy | **force** |
 | `grafana`, `alloy`, `loki`, `netdata` | konfiguracje force-synced w `$BPP_CONFIGS_DIR` | **force** |
@@ -362,9 +364,9 @@ wdrożeniu (zostaje ciepły cache `shared_buffers`, nie ma ~11 s czekania na
 | Django, workery | obraz + env | force (jak dotąd; i tak są zatrzymywane przed `up`) |
 
 **Mechanizm sumy:** `scripts/infra-files-hash.sh --zapisz` (krok
-`ensure-config-files`, czyli prerekwizyt `make up`) liczy `cksum` z trzech plików
-startowych i zapisuje do `$BPP_CONFIGS_DIR/.env` jako `BPP_INFRA_FILES_HASH`.
-`dbserver` i `pgbouncer` mają label
+`ensure-config-files`, czyli prerekwizyt `make up`) liczy `cksum` z plików
+startowych `dbserver/` i zapisuje do `$BPP_CONFIGS_DIR/.env` jako `BPP_INFRA_FILES_HASH`.
+`dbserver` ma label
 `pl.iplweb.bpp.pliki-startowe: "${BPP_INFRA_FILES_HASH:-}"`, więc zmiana pliku po
 `git pull` zmienia konfigurację usługi i Compose odtwarza kontener. Do `.env`,
 a nie jako zmienna eksportowana z Makefile — inaczej gołe `docker compose up`
@@ -372,13 +374,14 @@ a nie jako zmienna eksportowana z Makefile — inaczej gołe `docker compose up`
 znowu. Fail-open: błąd liczenia = brak zapisu, `up` idzie dalej.
 
 **Zgodność wstecz:** pierwszy `make up` po aktualizacji dopisuje zmienną do `.env`,
-co zmienia env `dbserver`/`pgbouncer` → jednorazowe odtworzenie (zmierzone).
+co zmienia env `dbserver` → jednorazowe odtworzenie (zmierzone). To samo raz
+po usunięciu pgbouncera (z sumy wypadł `pgbouncer/entrypoint.sh`).
 Później tylko przy realnej zmianie. Żadnej ręcznej edycji. Gdy
 `docker compose config --services` zawiedzie, lista usług jest pusta i druga
 komenda robi `up --force-recreate` **całego** stacka — czyli dawne zachowanie.
 
 !!! danger "Anti-fixy — nie rób tego"
-    - **Nie dodawaj bind-mountu czytanego przy starcie do `dbserver`/`pgbouncer`
+    - **Nie dodawaj bind-mountu czytanego przy starcie do `dbserver`
       bez dopisania go do `PLIKI` w `scripts/infra-files-hash.sh`.** Objaw:
       po `git pull && make up` kontener dalej działa na starej wersji skryptu,
       bez żadnego śladu w logach. Pilnuje tego `test_infra_files_hash` tylko dla
@@ -396,7 +399,7 @@ komenda robi `up --force-recreate` **całego** stacka — czyli dawne zachowanie
 **Potrzebny ręczny restart bazy** (np. zawieszony proces): `docker compose restart
 dbserver` albo `make refresh` (zatrzymuje i odtwarza cały stack).
 
-**Pomiar (ten sam lokalny stack co wyżej, nic się nie zmieniło):**
+**Pomiar (ten sam lokalny stack co wyżej, jeszcze z pgbouncerem; nic się nie zmieniło):**
 
 | | `--force-recreate` całości | infrastruktura bez force |
 |---|---|---|
@@ -404,9 +407,8 @@ dbserver` albo `make refresh` (zatrzymuje i odtwarza cały stack).
 | `appserver` niedostępny | ~24 s | **~12 s** |
 | błędy połączeń w logach | 0 | 0 |
 
-Zmiana `pgbouncer/entrypoint.sh` → komunikat
-`pliki startowe dbserver/pgbouncer zmienione` i odtworzenie obu usług (47 s,
-0 błędów).
+Zmiana pliku startowego (wtedy `pgbouncer/entrypoint.sh`) → komunikat
+`pliki startowe … zmienione` i odtworzenie usług (47 s, 0 błędów).
 
 ## Testy
 

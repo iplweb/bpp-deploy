@@ -67,6 +67,7 @@ REJ_ENV="$BPP_CONFIGS_DIR/.env"
 # Nie blokuje — tylko widoczne ostrzezenie przy make up / config-check / doctor.
 if [ "$TRYB" = brakujace ] || [ "$TRYB" = sprawdz ]; then
 	rej_ostrzez_polityka_hasel
+	rej_ostrzez_po_pgbouncerze
 fi
 DOKUMENTACJA="https://iplweb.github.io/bpp-deploy/konfiguracja/zmienne/"
 

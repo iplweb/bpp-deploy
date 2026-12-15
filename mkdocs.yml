@@ -95,7 +95,8 @@ nav:
       - Limity zasobów: konfiguracja/limity-zasobow.md
       - PostgreSQL — wersje i upgrade: konfiguracja/postgresql.md
       - Baza zewnętrzna: konfiguracja/baza-zewnetrzna.md
-      - pgbouncer (pula połączeń): konfiguracja/pgbouncer.md
+      - Pula połączeń z bazą: konfiguracja/pula-polaczen.md
+      - pgbouncer (usunięty): konfiguracja/pgbouncer.md
   - Eksploatacja:
       - Najważniejsze komendy: eksploatacja/komendy.md
       - Aktualizacje i wersje obrazów: eksploatacja/aktualizacje.md

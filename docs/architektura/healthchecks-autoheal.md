@@ -32,8 +32,8 @@
 - `dbserver` w trybie [bazy zewnętrznej](../konfiguracja/baza-zewnetrzna.md)
   (wartownik) — `psql … -c 'select 1'` do prawdziwej bazy z danymi z `.env`,
   **nie** `pg_isready`. `pg_isready` mówi „accepting connections" także wtedy,
-  gdy bazy nie ma albo hasło jest złe — wartownik był zielony, a stack stawał
-  dopiero na `pgbouncer` (`unhealthy`, appserver w `Created`). Teraz staje na
+  gdy bazy nie ma albo hasło jest złe — wartownik byłby zielony, a stack padałby
+  dopiero na appserverze, z przyczyną schowaną w jego logach. Teraz staje na
   `dbserver`, a komunikat Postgresa widać w
   `docker inspect --format '{{json .State.Health}}' <kontener dbserver>`.
 - `grobid` (profil `grobid`) — `bash /opt/bpp/healthcheck.sh`: `isalive`,
@@ -42,11 +42,6 @@
   rozgrzanie Javy i `pdfalto`. `healthy` dopiero po rozgrzewce. Nie jest
   obserwowany przez autoheal
   ([szczegóły](../konfiguracja/architektura.md#rozgrzewka-po-kazdym-starcie-kontenera)).
-- `pgbouncer` — `sh /bpp-entrypoint.sh zdrowie`: `SELECT 1` przez pgbouncer do
-  bazy, przez **osobny** wpis `<baza>_health` z własną pulą 1 połączenia — sonda
-  nie stoi w kolejce za nasyconą główną pulą, więc nie robi się `unhealthy` pod
-  ruchem. Nie jest obserwowany przez autoheal; `appserver` czeka na niego
-  `service_healthy` ([pgbouncer](../konfiguracja/pgbouncer.md)).
 
 ### Image-level (Dockerfile `HEALTHCHECK`)
 

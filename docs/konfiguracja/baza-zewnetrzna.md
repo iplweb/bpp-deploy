@@ -25,9 +25,9 @@ podłączyć BPP i za co od tej pory odpowiadasz sam.
 | Logi serwera bazy w Grafanie | tak | **nie** — BPP nie widzi logów obcej maszyny |
 | Wolne zapytania | `make pg-monitoring-setup` | ten sam target wypisuje SQL do wykonania ręcznie |
 
-Połączenia: `appserver` łączy się przez [pgbouncer](pgbouncer.md), a Celery,
-denorm-queue, celerybeat, authserver, Netdata i backup — **bezpośrednio** z serwerem
-bazy. Dla serwera bazy wszystkie przychodzą z adresu IP hosta BPP (Docker robi NAT).
+Połączenia: wszystkie usługi łączą się **bezpośrednio** z serwerem bazy —
+`appserver` z [pulą połączeń w procesie](pula-polaczen.md), Celery, denorm-queue,
+celerybeat, authserver, Netdata i backup bez puli. Dla serwera bazy wszystkie przychodzą z adresu IP hosta BPP (Docker robi NAT).
 
 ## 1. Wymagania wobec serwera
 
@@ -185,22 +185,20 @@ Szczegóły: [Autotune dla bazy zewnętrznej](postgresql.md#autotune-external).
 
 **Ile połączeń potrzebuje BPP.** Na `max_connections` składają się:
 
-- pula pgbouncera dla appservera (`PGBOUNCER_POOL_SIZE`, domyślnie 80),
-- połączenia bezpośrednie: Celery (ok. ¾ rdzeni hosta BPP), denorm-queue,
+- pula appservera (`WEB_CONCURRENCY` × `DJANGO_BPP_DB_POOL_MAX_SIZE`, domyślnie 1 × 10),
+- połączenia bez puli: Celery (ok. ¾ rdzeni hosta BPP), denorm-queue,
   celerybeat, authserver, Netdata, backup, sesje administracyjne,
 - 3 sloty zarezerwowane dla superusera (`superuser_reserved_connections`).
 
-pgbouncer przy starcie odczytuje `max_connections` z serwera i **sam przycina pulę**
-do `max_connections − max(40, 20 + ¾ × rdzenie hosta BPP)` (z ostrzeżeniem w logu).
+Budżet połączeń zostawia usługom bez puli rezerwę `max(40, 20 + ¾ × rdzenie hosta
+BPP)`; pula appservera musi zmieścić się w reszcie (`make db-budget` ostrzega, gdy nie).
 Praktycznie: **co najmniej 150**, a bezpiecznie tyle, ile wyliczy autotune
 (100 na każdy 1 GB RAM bazy, maks. 250). Wyższe `max_connections` bez RAM-u nie
 pomaga — przy skanie botów baza padnie z braku pamięci, zanim zabraknie połączeń.
-Po każdej zmianie `max_connections` zrestartuj pgbouncer:
-`docker compose restart pgbouncer`.
 
 **Wpisz RAM serwera bazy do `.env`** — z niego `make up` liczy
-[budżet połączeń](pgbouncer.md#budzet-polaczen), czyli pulę pgbouncera i limit
-równoczesnych żądań w nginksie, tak żeby nadmiar ruchu dostawał 429, zamiast
+[budżet połączeń](pula-polaczen.md#budzet-polaczen), czyli limit równoczesnych
+żądań w nginksie względem `max_connections` i puli appservera, tak żeby nadmiar ruchu dostawał 429, zamiast
 dochodzić do bazy:
 
 ```bash
@@ -212,8 +210,7 @@ BPP_DB_DISK=ssd   # opcjonalnie; domyślne DISK= dla make db-autotune-external
 Z tymi zmiennymi `make db-autotune-external` nie potrzebuje już parametrów.
 Sprawdzenie: `make db-budget`.
 
-Jak sprawdzić, kto trzyma połączenia: `make db-connection-stats` i
-`make pgbouncer-stats` (w trybie zewnętrznym zamiast nazw kontenerów zobaczysz
+Jak sprawdzić, kto trzyma połączenia: `make db-connection-stats` (w trybie zewnętrznym zamiast nazw kontenerów zobaczysz
 zwykle adres hosta BPP).
 
 ## 5. Monitoring {#5-monitoring}

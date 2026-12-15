@@ -1,5 +1,9 @@
 # pgbouncer przed PostgreSQL dla appservera — plan implementacji
 
+> **HISTORYCZNE (2026-12).** pgbouncer został usunięty z deploymentu — appserver ma
+> pulę połączeń w procesie (psycopg 3, `DJANGO_BPP_DB_POOL`), domyślnie włączoną.
+> Aktualny opis: `docs/konfiguracja/pula-polaczen.md`. Ten dokument zostaje jako zapis decyzji.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Usługa `pgbouncer` (tryb `session`), przez którą appserver łączy się z PostgreSQL — domyślnie włączona, ta sama konfiguracja dla `dbserver` i bazy zewnętrznej.

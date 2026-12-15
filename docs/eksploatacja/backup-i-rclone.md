@@ -318,7 +318,7 @@ Jeden zestaw to katalog `obrazy/<YYYYMMDD-HHMMSS>/` w katalogu backupów:
 brane z kontenera, nie z lokalnego tagu `latest` (po `make pull` bez `make up`
 tag wskazuje już nowszy obraz niż produkcja). W archiwum są obrazy BPP,
 `postgres` (`dbserver`), `owasp/modsecurity-crs` (`webserver`), `redis`,
-`pgbouncer`, `ofelia`, `autoheal`, `docker:cli` orkiestratora, `rclone` i
+`ofelia`, `autoheal`, `docker:cli` orkiestratora, `rclone` i
 wszystko inne, co chodzi w projekcie (np. `html2docx`). **Monitoring jest
 domyślnie pomijany** (`netdata`, `loki`, `grafana`, `alloy`, `dozzle`, `flower`
 — ok. 1 GB, a BPP działa bez niego); dołącza go

@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 #
-# infra-files-hash.sh — suma kontrolna plikow startowych dbservera i pgbouncera,
+# infra-files-hash.sh — suma kontrolna plikow startowych dbservera,
 # zapisywana do $BPP_CONFIGS_DIR/.env jako BPP_INFRA_FILES_HASH.
 #
-# Po co: `make up` NIE odtwarza dbserver/redis/pgbouncer na sile
+# Po co: `make up` NIE odtwarza dbserver/redis na sile
 # (bez --force-recreate) — Compose robi to sam, gdy zmieni sie obraz albo
 # konfiguracja uslugi. Nie widzi natomiast zmian TRESCI plikow bind-mountowanych,
-# a oba serwisy czytaja swoje skrypty tylko przy starcie:
+# a dbserver czyta swoje skrypty tylko przy starcie:
 #   dbserver:  dbserver/docker-entrypoint-autotune.sh, dbserver/autotune.sh,
 #              dbserver/conf-z-env.sh, $BPP_CONFIGS_DIR/postgresql/autotune.env
-#   pgbouncer: pgbouncer/entrypoint.sh
-# Suma trafia do labela tych uslug (docker-compose.database.yml,
-# docker-compose.pgbouncer.yml), wiec zmiana pliku po `git pull` zmienia
+# Suma trafia do labela uslugi (docker-compose.database.yml), wiec zmiana pliku po `git pull` zmienia
 # konfiguracje uslugi i Compose odtwarza kontener przy najblizszym `make up`.
 #
 # Do .env, a NIE tylko jako zmienna eksportowana z Makefile: Compose czyta ten
@@ -19,7 +17,7 @@
 # tylko recepta make, kazde reczne `docker compose up` widzialoby pusty label
 # i restartowalo baze, a nastepny `make up` — znowu.
 #
-# Dodajesz nowy bind-mount czytany przy starcie przez dbserver/pgbouncer?
+# Dodajesz nowy bind-mount czytany przy starcie przez dbserver?
 # Dopisz plik do PLIKI ponizej.
 #
 # Fail-open: zaden blad nie zatrzymuje `make up` (exit 0).
@@ -37,7 +35,6 @@ PLIKI=(
 	dbserver/docker-entrypoint-autotune.sh
 	dbserver/autotune.sh
 	dbserver/conf-z-env.sh
-	pgbouncer/entrypoint.sh
 )
 
 # cksum: POSIX, jest tez w Git Bash/MSYS2; wynik to same cyfry, wiec bez
@@ -95,11 +92,11 @@ else
 	fi
 	{
 		echo ""
-		echo "# === Suma plikow startowych dbserver/pgbouncer (make up liczy sam — NIE EDYTUJ) ==="
+		echo "# === Suma plikow startowych dbserver (make up liczy sam — NIE EDYTUJ) ==="
 		echo "$VAR=$nowa"
 	} >>"$ENV_FILE"
 fi
 if [ -n "$stara" ]; then
-	echo "  pliki startowe dbserver/pgbouncer zmienione — zostana odtworzone przy tym 'up'"
+	echo "  pliki startowe dbserver zmienione — zostana odtworzone przy tym 'up'"
 fi
 exit 0

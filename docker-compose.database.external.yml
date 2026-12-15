@@ -17,11 +17,10 @@
 #      dzięki czemu 'make db-backup', 'make dbshell-psql' itp. działają bez
 #      zmian w targetach.
 #
-# authserver, workerserver, celerybeat, denorm-queue i netdata łączą się
-# BEZPOŚREDNIO z zewnętrzną bazą przez DJANGO_BPP_DB_HOST z .env; appserver
-# przez pgbouncer (docker-compose.pgbouncer.yml), który z kolei łączy się
-# z tym samym DJANGO_BPP_DB_HOST. Sentinel nie jest pośrednikiem, tylko
-# wartownikiem.
+# appserver, authserver, workerserver, celerybeat, denorm-queue i netdata
+# łączą się BEZPOŚREDNIO z zewnętrzną bazą przez DJANGO_BPP_DB_HOST z .env
+# (appserver z pulą połączeń w procesie). Sentinel nie jest pośrednikiem,
+# tylko wartownikiem.
 
 x-logging: &default-logging
   driver: "local"
@@ -48,8 +47,8 @@ services:
     command: ["sleep", "infinity"]
     # psql + `select 1`, NIE pg_isready: pg_isready sprawdza tylko, czy serwer
     # przyjmuje polaczenia — brak bazy, zle haslo czy brak wpisu w pg_hba.conf
-    # daja zielonego wartownika. Wtedy stack staje dopiero na pgbouncerze
-    # (unhealthy, appserver w `Created`), a przyczyna siedzi w jego logach.
+    # daja zielonego wartownika. Wtedy appserver startuje i pada na migracjach,
+    # a przyczyna ginie w jego logach.
     # Z prawdziwym logowaniem stack staje na dbserverze, a komunikat Postgresa
     # ("baza danych ... nie istnieje") widac w `docker inspect` (Health.Log).
     healthcheck:

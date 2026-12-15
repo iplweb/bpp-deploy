@@ -225,3 +225,26 @@ rej_ostrzez_polityka_hasel() {
 	fi
 	return 0
 }
+
+# Pozostalosci po pgbouncerze (usunietym z deploymentu w 2026-12). Nic nie
+# psuja — compose ich nie czyta — ale wprowadzaja w blad, wiec ostrzegamy
+# (make up / config-check / doctor) zamiast kasowac linie operatora z .env.
+# BPP_APPSERVER_DB_HOST inny niz DJANGO_BPP_DB_HOST i nie "pgbouncer" to
+# swiadome przekierowanie appservera — dzis ignorowane, wiec mowimy wprost,
+# dokad appserver laczy sie teraz.
+rej_ostrzez_po_pgbouncerze() {
+	local zmienne v baza
+	zmienne="$(grep -oE '^(PGBOUNCER_[A-Z0-9_]+|BPP_APPSERVER_DB_HOST|BPP_APPSERVER_DB_PORT)=' "$REJ_ENV" 2>/dev/null \
+		| tr -d '=' | sort -u | tr '\n' ' ')" || true
+	zmienne="${zmienne% }"
+	[ -n "$zmienne" ] || return 0
+	echo "  ⚠ UWAGA: pgbouncera nie ma juz w deploymencie (appserver ma pule polaczen w procesie) — zmienne ${zmienne} sa ignorowane; usun je z ${REJ_ENV}." >&2
+	if rej_env_has BPP_APPSERVER_DB_HOST; then
+		v="$(rej_env_get BPP_APPSERVER_DB_HOST)"
+		baza="$(rej_env_get DJANGO_BPP_DB_HOST)"
+		if [ -n "$v" ] && [ "$v" != pgbouncer ] && [ "$v" != "$baza" ]; then
+			echo "  ⚠ UWAGA: BPP_APPSERVER_DB_HOST=${v} nie dziala — appserver laczy sie teraz z DJANGO_BPP_DB_HOST=${baza:-dbserver}, jak reszta uslug." >&2
+		fi
+	fi
+	return 0
+}
