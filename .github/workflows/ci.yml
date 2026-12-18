@@ -30,6 +30,9 @@ jobs:
       - name: Auto-update (mocki)
         run: ./scripts/test-autoupdate.sh
 
+      - name: Znacznik prac serwisowych
+        run: ./scripts/test-prace-serwisowe.sh
+
       - name: Remote gita HTTPS/SSH (bez sieci)
         run: ./scripts/test-git-remote.sh
 

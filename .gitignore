@@ -36,6 +36,10 @@ site/
 
 # Auto-update cron watchdog: log i kopie crontaba (fallback, gdy BPP_CONFIGS_DIR puste)
 .autoupdate-cron.log
+# Znacznik prac serwisowych (scripts/prace-serwisowe.sh)
+.prace-serwisowe
+.prace-serwisowe.tmp
+.prace-serwisowe.lock
 crontab.bak.*
 
 # Emacs backup / autosave / lockfiles

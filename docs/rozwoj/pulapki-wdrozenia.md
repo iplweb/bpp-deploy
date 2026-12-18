@@ -96,6 +96,23 @@ Dyrektywa jest domyślnie wyłączona i
 
 ## Pętla auto-update
 
+### Znacznik prac serwisowych: sprawdzaj plik, i to po zajęciu locka {#prace-serwisowe}
+
+`scripts/autoupdate.sh` sprawdza `.prace-serwisowe` **po** zajęciu locka. Kto
+zakłada znacznik (iplweb-hosts `upgrade.yml`), czeka potem, aż lock zwolni żywy
+cykl. Cykl, który zajął lock wcześniej, dokończy się przed pracami, a każdy
+późniejszy zobaczy znacznik. Sprawdzenie przed lockiem zostawiałoby okno, w
+którym cykl zaczyna `make run` na zatrzymanym stosie.
+
+Dlatego cykl, który przeszedł sprawdzenie, eksportuje `BPP_PRACE_SERWISOWE_OK=1`:
+znacznik założony w trakcie jego pracy nie może zatrzymać jego `make run` na bramce
+`up`. Inaczej zostałby `git pull` i nowe obrazy przy starych kontenerach, a następny
+cykl nie widziałby już nic nowego ([obraz pobrany, a niewdrożony](#obrazy-niewdrozone)).
+
+Pętla i bramka `make up` patrzą na **istnienie pliku**, nie na kod wyjścia
+`scripts/prace-serwisowe.sh`. Brak skryptu (stary checkout, test w kopii repo)
+dawał kod 127, a ten wyglądał jak „prace trwają” i po cichu wyłączał auto-update.
+
 ### Zamknięcie sesji screen nie kończy pętli {#petla-duch}
 
 **Objaw:** w logu jest „koncze sesje screen", `screen -ls` pokazuje tylko nową
