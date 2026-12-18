@@ -109,6 +109,12 @@ znacznik założony w trakcie jego pracy nie może zatrzymać jego `make run` na
 `up`. Inaczej zostałby `git pull` i nowe obrazy przy starych kontenerach, a następny
 cykl nie widziałby już nic nowego ([obraz pobrany, a niewdrożony](#obrazy-niewdrozone)).
 
+Ręczny deploy z iplweb-hosts (`make deploy`, `make rollout`) robi to samo przez
+`bpp-prace.sh deploy`: zajmuje ten sam lock (w `owner` PID procesu z `bpp-prace` w
+komendzie), pod nim sprawdza znacznik, dopiero wtedy `git pull` i `make run`. Dlatego
+`lock_is_stale` uznaje za żywego właściciela także proces `*bpp-prace*`, nie tylko
+`*autoupdate.sh*` — inaczej cykl auto-update przejąłby lock trwającego deployu.
+
 Pętla i bramka `make up` patrzą na **istnienie pliku**, nie na kod wyjścia
 `scripts/prace-serwisowe.sh`. Brak skryptu (stary checkout, test w kopii repo)
 dawał kod 127, a ten wyglądał jak „prace trwają” i po cichu wyłączał auto-update.

@@ -427,10 +427,14 @@ mkdir -p "$TEST_ROOT/holder"
 printf 'while :; do sleep 1; done\n' > "$TEST_ROOT/holder/autoupdate.sh"
 bash "$TEST_ROOT/holder/autoupdate.sh" &
 HOLDER_PID=$!
+# Atrapa recznego deployu z iplweb-hosts (bpp-prace.sh deploy trzyma ten sam lock).
+printf 'while :; do sleep 1; done\n' > "$TEST_ROOT/holder/x-bpp-prace.sh"
+bash "$TEST_ROOT/holder/x-bpp-prace.sh" &
+DEPLOY_PID=$!
 # Zywy proces, ale NIE autoupdate.sh (PID uzyty ponownie przez system).
 sleep 300 &
 OTHER_PID=$!
-HOLDER_PIDS="$HOLDER_PID $OTHER_PID"
+HOLDER_PIDS="$HOLDER_PID $OTHER_PID $DEPLOY_PID"
 # PID na pewno martwy.
 sh -c 'exit 0' &
 DEAD_PID=$!
@@ -486,6 +490,12 @@ L="$TEST_ROOT/l23.d"; make_lock "$L" "$OTHER_PID" rozruch-A "$NOW"
 run_with_lock "$L"
 if marker_has "make-run"; then pass "PID zajety przez inny proces -> przejecie i deploy"; else fail "PID zajety przez inny proces -> brak przejecia"; fi
 if out_has "PID $OTHER_PID nalezy juz do innego procesu"; then pass "PID zajety przez inny proces -> powod w logu"; else fail "PID zajety przez inny proces -> brak powodu w logu"; fi
+
+# 23a. Lock recznego deployu z iplweb-hosts (bpp-prace.sh) -> zywy, pomijamy.
+L="$TEST_ROOT/l23a.d"; make_lock "$L" "$DEPLOY_PID" rozruch-A "$NOW"
+run_with_lock "$L"
+if marker_has "make-run"; then fail "reczny deploy (bpp-prace) trwa -> nie powinien deployowac"; else pass "reczny deploy (bpp-prace) trwa -> brak make run"; fi
+assert_lock_kept "$L" "$DEPLOY_PID" "reczny deploy (bpp-prace) trwa -> lock nietkniety"
 
 # 24. Lock bez pliku owner (starsza wersja skryptu), starszy niz limit -> przejecie.
 L="$TEST_ROOT/l24.d"; mkdir -p "$L"; touch -t 202001010000 "$L"
