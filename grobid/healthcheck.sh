@@ -19,7 +19,7 @@
 #
 # Znacznik jest związany z czasem startu PID 1 (pole 22 /proc/1/stat), a nie
 # z samym istnieniem pliku: /tmp leży w warstwie zapisywalnej kontenera, która
-# PRZEŻYWA `docker restart` (restart: always, autoheal). Sam plik w /tmp
+# PRZEŻYWA `docker restart` (restart: unless-stopped, autoheal). Sam plik w /tmp
 # oznaczałby, że po restarcie rozgrzewka już się nie wykona.
 set -u
 

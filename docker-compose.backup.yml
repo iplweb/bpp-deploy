@@ -41,7 +41,7 @@ services:
     # BPP_ORCHESTRATOR_IMAGE: override obrazu orkiestratora (np. do testu pod
     # innym tagiem docker:cli). Nieustawiony -> docker:28-cli.
     image: ${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli}
-    restart: always
+    restart: unless-stopped
     # init: tini jako PID 1 zbiera zombie i przekazuje sygnaly.
     # `sleep infinity` jako PID 1 nie zbiera dzieci: kazdy `docker exec` cyklu
     # backupu (tee, ssl_client) zostawal zombie, ~3 dziennie, do restartu kontenera.
@@ -108,7 +108,7 @@ services:
   # cyklu nocnego.
   rclone:
     image: ${BPP_RCLONE_IMAGE:-rclone/rclone:1.71.0}
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     volumes:

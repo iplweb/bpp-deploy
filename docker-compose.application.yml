@@ -9,7 +9,7 @@ services:
   # Ofelia to taki cron...
   ofelia:
     image: mcuadros/ofelia:0.3.21
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     depends_on:
@@ -39,12 +39,12 @@ services:
   autoheal:
     # Restartuje kontenery z labelka `autoheal=true` gdy ich healthcheck zglasza
     # status `unhealthy`. Standardowo Docker NIE restartuje na podstawie failed
-    # healthcheck (`restart: always` reaguje tylko na exit) - autoheal wypelnia te luke.
+    # healthcheck (`restart: unless-stopped` reaguje tylko na exit) - autoheal wypelnia te luke.
     # Krytyczne dla workerow Celery, ktore moga utknac w reconnect loop po
     # zerwanym connection do brokera (proces zyje, healthcheck `celery inspect
     # ping` falluje - bez autohealu czeka na rece administratora).
     image: willfarrell/autoheal:1.2.0
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     environment:
       AUTOHEAL_CONTAINER_LABEL: autoheal
@@ -66,7 +66,7 @@ services:
     # Starts quickly (seconds) - no migrations, no collectstatic
     # Used by nginx auth_request for Grafana, Dozzle, etc.
     image: iplweb/bpp_authserver:${DOCKER_VERSION:-latest}
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     environment:
       - DJANGO_SETTINGS_MODULE=django_bpp.settings.auth_server
@@ -90,7 +90,7 @@ services:
 
   appserver:
     image: iplweb/bpp_appserver:${DOCKER_VERSION:-latest}
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
@@ -160,7 +160,7 @@ services:
 
       # Nocny restart zbija skumulowany memory leak gunicorna (appserver potrafi puchnac
       # do kilkunastu GiB po kilku dniach uptime). kill 1 -> SIGTERM do PID 1 ->
-      # graceful shutdown gunicorna -> Docker restart:always wskrzesza kontener.
+      # graceful shutdown gunicorna -> Docker (restart: unless-stopped) wskrzesza kontener.
       # Staggered wzgledem workerow (workerserver 05:05, flower 05:15,
       # celerybeat 05:20, denorm-queue 05:25) zeby nie zrestartowac calego
       # stacka naraz. Slot 05:00 (appserver) jest wolny od innych jobow - po
@@ -205,13 +205,13 @@ services:
   #
   # Bez published portu (tylko siec wewnetrzna projektu, osiagalny jako
   # `html2docx:3030`). Bez healthchecka: obraz .NET nie ma curl/wget,
-  # restart:always wystarcza. Bez docker.sock - to byla cala pointa zmiany.
+  # restart: unless-stopped wystarcza. Bez docker.sock - to byla cala pointa zmiany.
   # Obraz wersjonowany niezaleznie od DOCKER_VERSION bpp (pin przez
   # HTML2DOCX_VERSION w .env).
   html2docx:
     image: iplweb/html2docx:${HTML2DOCX_VERSION:-latest}
     profiles: ['html2docx']
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
 
   # === GROBID (odczyt metadanych publikacji z PDF) ===
@@ -233,7 +233,7 @@ services:
   # Obraz `-crf` (~0,5 GB, amd64+arm64); `-full` ma ~15 GB i chce GPU.
   #
   # ROZGRZEWKA: healthcheck (grobid/healthcheck.sh) po kazdym starcie kontenera
-  # (make up, restart: always, docker restart) wysyla RAZ syntetyczny
+  # (make up, restart: unless-stopped, docker restart) wysyla RAZ syntetyczny
   # grobid/rozgrzewka.pdf na /api/processHeaderDocument; potem tylko isalive.
   # Pierwszy plik po starcie trwa 11-24 s (z preloadem) / ~40 s (bez), kolejne
   # ~1 s - ten koszt placi rozgrzewka, nie pierwszy uzytkownik. `healthy`
@@ -245,7 +245,7 @@ services:
   grobid:
     image: grobid/grobid:${GROBID_VERSION:-0.9.1-crf}
     profiles: ['grobid']
-    restart: always
+    restart: unless-stopped
     environment:
       JAVA_OPTS: "-Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC"
     volumes:
@@ -280,7 +280,7 @@ services:
   # pliki, ktore i tak serwuje nginx), ktory appserver przy starcie wypelnia
   # plikami swojej wersji — kompilator zawsze pasuje do appservera. Nowe
   # pliki po aktualizacji wczytuje sam; nowa wersja serwera konczy proces
-  # i restart: always uruchamia ja ponownie.
+  # i restart: unless-stopped uruchamia ja ponownie.
   #
   # Starsze BPP (bez konfiguratora) nie ma tych plikow w wolumenie — serwis
   # wtedy tylko czeka (healthcheck przechodzi), `make up --wait` sie nie
@@ -294,7 +294,7 @@ services:
         while [ ! -f /static/bpp/js/motyw-kompilator-serwer.js ]; do sleep 30; done;
         exec node /static/bpp/js/motyw-kompilator-serwer.js
     user: node
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     networks:
       - motyw-kompilator

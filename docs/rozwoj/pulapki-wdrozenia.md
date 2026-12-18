@@ -256,6 +256,37 @@ z przypadkiem produkcyjnym:
 **Loguj, który obraz się zmienił.** Bezimienne „Wykryto nowszy obraz Docker."
 przy 18 obrazach było nie do zdiagnozowania.
 
+## Restart hosta
+
+### `restart: unless-stopped`, nie `always` {#restart-unless-stopped}
+
+Z `restart: always` demon Dockera przy każdym swoim starcie (reboot, aktualizacja
+pakietu docker z apt) podnosi **każdy** kontener, także zatrzymany celowo przez
+`docker compose stop`. Robi to wszystko naraz, bez kolejności z `depends_on`, a
+appserver, który wstanie przed Redisem, sypie błędami (GlitchTip BPP-5F, 2026-12-18:
+reboot bpp.umlub.pl przy aktualizacji systemu). Do tego zatrzymanie na czas prac
+serwisowych nie przeżywało rebootu.
+
+`unless-stopped` różni się od `always` tylko tym jednym przypadkiem: kontener
+zatrzymany ręcznie zostaje zatrzymany po restarcie demona. Wyjście procesu
+(awaria, `kill 1` z Ofelii, restart przez autoheal) restartuje go tak samo.
+
+Kolejność przy starcie i wyłączaniu hosta zapewniają jednostki systemd z
+iplweb-hosts (rola `bpp`, `roles/bpp/tasks/systemd.yml`):
+
+- `bpp-stop.service` przy wyłączaniu, przed zatrzymaniem Dockera, robi
+  `docker compose stop` (najpierw zależne, Redis i PostgreSQL na końcu);
+- `bpp-start.service` przy starcie robi `docker compose up -d --no-recreate --wait`
+  z ponawianiem, chyba że leży znacznik prac serwisowych.
+
+**Host bez tych jednostek** (spoza iplweb-hosts): po `make stop` i reboocie BPP
+zostaje zatrzymany, podnieś go `make up-quick`. Zwykły reboot bez wcześniejszego
+`make stop` podnosi kontenery jak dawniej (demon zatrzymuje je sam, to nie jest
+zatrzymanie ręczne). Stare kontenery dostają nową politykę dopiero po
+przetworzeniu (`make up` robi `--force-recreate`).
+
+Pilnuje tego `test_restart_policy_unless_stopped` w `tests/test_makefile.sh`.
+
 ## `make up`
 
 ### Najpierw stop konsumentów, potem `--force-recreate` {#kolejnosc-restartu}

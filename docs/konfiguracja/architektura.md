@@ -543,7 +543,7 @@ kontenera (`grobid/healthcheck.sh`, montowany tylko do odczytu):
 
 1. `GET /api/isalive` — dopóki GROBID nie odpowiada, kontener jest `starting`
    (`start_period: 300s`, wczytywanie modeli nie liczy się jako błąd),
-2. raz po **każdym** starcie kontenera — `make up`, `restart: always` po
+2. raz po **każdym** starcie kontenera — `make up`, `restart: unless-stopped` po
    awarii, `docker restart` — wysyła syntetyczny `grobid/rozgrzewka.pdf`
    (kilka KB, zmyślony tytuł i autorzy) na `/api/processHeaderDocument`, ten
    sam endpoint, którego używa BPP, i zapisuje znacznik w `/tmp` kontenera,
@@ -594,7 +594,7 @@ Serwer i pliki kompilatora czyta z wolumenu `staticfiles` (tylko do
 odczytu), który appserver przy każdym starcie wypełnia plikami swojej
 wersji, więc kompilator zawsze pasuje do appservera. Po aktualizacji BPP
 nowe pliki wczytuje sam; gdy zmienia się sam serwer, proces się kończy
-i Docker (`restart: always`) uruchamia nową wersję.
+i Docker (`restart: unless-stopped`) uruchamia nową wersję.
 
 Serwis jest **włączony domyślnie**. Wykonuje kod JS (kompilator Sass) na
 danych od użytkownika, dlatego jest **odizolowany**:

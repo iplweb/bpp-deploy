@@ -2299,6 +2299,23 @@ test_rclone_config_mount_writable() {
     fi
 }
 
+# Polityka restartu: unless-stopped wszedzie, gdzie serwis ma dzialac stale (poza
+# jednorazowym webserver-init: "no"). Z `restart: always` Docker podnosil przy kazdym
+# starcie demona takze kontenery zatrzymane celowo (`docker compose stop` przed
+# rebootem, prace serwisowe), wszystkie naraz i bez kolejnosci depends_on - patrz
+# docs/rozwoj/pulapki-wdrozenia.md#restart-unless-stopped.
+test_restart_policy_unless_stopped() {
+    yellow "=== Test: polityka restartu unless-stopped ==="
+    local f bad
+    bad="$(grep -n '^[[:space:]]*restart:[[:space:]]*"\{0,1\}always' "$REPO_DIR"/docker-compose*.yml || true)"
+    if [ -z "$bad" ]; then pass "zaden serwis nie ma restart: always"; else fail "restart: always w: $bad"; fi
+    for f in "$REPO_DIR"/docker-compose*.yml; do
+        # kazdy serwis z kluczem restart ma unless-stopped albo "no" (jednorazowy)
+        bad="$(grep -n '^[[:space:]]*restart:' "$f" | grep -v 'unless-stopped' | grep -v '"no"' || true)"
+        if [ -z "$bad" ]; then pass "$(basename "$f"): restart unless-stopped / \"no\""; else fail "$(basename "$f"): $bad"; fi
+    done
+}
+
 test_rclone_service_declared() {
     yellow "=== Test: rclone jako zadeklarowany serwis compose ==="
 
@@ -2312,8 +2329,8 @@ test_rclone_service_declared() {
     assert_file_contains "serwis rclone zadeklarowany" '^  rclone:' "$yml"
     assert_file_contains "rclone: obraz z domyslna wartoscia" \
         'BPP_RCLONE_IMAGE:-' "$yml"
-    assert_file_contains "rclone: restart always (Ofelia potrzebuje celu)" \
-        'restart: always' "$yml"
+    assert_file_contains "rclone: restart unless-stopped (Ofelia potrzebuje celu)" \
+        'restart: unless-stopped' "$yml"
     assert_file_contains "rclone: logging anchor" 'logging: \*default-logging' "$yml"
     assert_file_contains "rclone: montuje skrypty" './scripts:/scripts:ro' "$yml"
     # Sonda CA zostaje mimo ze upstreamowy obraz ja ma: BPP_RCLONE_IMAGE pozwala
@@ -4587,6 +4604,7 @@ test_backup_runner_is_orchestrator
 test_rclone_config_mount_writable
 test_ofelia_timezone
 test_rclone_service_declared
+test_restart_policy_unless_stopped
 test_backup_pg_image_retired
 test_helper_image
 test_diag_db_commands
