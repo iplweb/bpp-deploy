@@ -59,7 +59,7 @@
 
 ## Autoheal — reaktywny restart niezdrowych kontenerów
 
-Docker **nie** restartuje kontenerów na podstawie nieudanego healthchecku (`restart: always`
+Docker **nie** restartuje kontenerów na podstawie nieudanego healthchecku (`restart: unless-stopped`
 reaguje tylko na wyjście procesu). Sidecar `willfarrell/autoheal:1.2.0` (w
 `application.yml`) monitoruje kontenery z labelem `autoheal=true` przez Docker API i
 restartuje je przy `Health.Status=unhealthy`.

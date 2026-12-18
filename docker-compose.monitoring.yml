@@ -9,7 +9,7 @@ services:
   # Logging and monitoring stack
   dozzle:
     image: amir20/dozzle:v10.2.1
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -28,7 +28,7 @@ services:
 
   loki:
     image: grafana/loki:3.7.1
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     # -validation.discover-log-levels=false WYLACZA wbudowana detekcje poziomu
     # logu w Loki. Bez tego dzialaja DWA niezalezne detektory piszace pod ta sama
@@ -78,7 +78,7 @@ services:
 
   grafana:
     image: grafana/grafana:12.4.2
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     environment:
       - GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s/grafana/
@@ -110,7 +110,7 @@ services:
 
   alloy:
     image: grafana/alloy:v1.15.0
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     command: >
       run /etc/alloy/config.alloy
@@ -129,7 +129,7 @@ services:
   netdata:
     image: netdata/netdata:v2.10.3
     hostname: ${DJANGO_BPP_HOSTNAME:-bpp}
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     pid: host
     cap_add:

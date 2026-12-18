@@ -22,7 +22,7 @@ services:
     # procesow czyta `celery_tasks.py` (app.conf) z env DOPIERO na nowym obrazie;
     # na starym te zmienne sa ignorowane (nieszkodliwie). Knoby: CELERY_WORKER_*.
     image: iplweb/bpp_workerserver:${DOCKER_VERSION:-latest}
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
@@ -62,7 +62,7 @@ services:
       autoheal: "true"
       ofelia.enabled: "true"
       # Nocny restart zbija skumulowany memory leak Celery workera (Python long-running).
-      # kill 1 -> SIGTERM do PID 1 -> graceful shutdown -> restart:always wskrzesza.
+      # kill 1 -> SIGTERM do PID 1 -> graceful shutdown -> restart: unless-stopped wskrzesza.
       ofelia.job-exec.restart_self.schedule: "0 5 5 * * *"
       ofelia.job-exec.restart_self.command: "kill 1"
 
@@ -83,7 +83,7 @@ services:
     #   interval: 30s
     #   timeout: 5s
     #   retries: 3
-    restart: always
+    restart: unless-stopped
     # PID 1 to goly `python manage.py denorm_queue` bez handlera SIGTERM, a PID 1
     # w kontenerze ignoruje sygnaly bez handlera — `docker stop` czekal wiec caly
     # timeout i konczyl SIGKILL-em (zmierzone: 30 s przy stop-db-consumers, 10 s
@@ -124,7 +124,7 @@ services:
     image: iplweb/bpp_beatserver:${DOCKER_VERSION:-latest}
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
-    restart: always
+    restart: unless-stopped
     volumes:
       - staticfiles:/staticroot
       - media:/mediaroot
@@ -175,7 +175,7 @@ services:
 
   flower:
     image: mher/flower:2.0.1
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:

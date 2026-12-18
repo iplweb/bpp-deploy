@@ -38,7 +38,7 @@ memory leak, nie burst. Staggered restart **05:00–05:25** (po backupie 01:45 i
 ### Mechanizm
 
 `ofelia.job-exec.restart_self.command: "kill 1"` — Ofelia exec-uje `kill 1` przez
-`docker.sock` (ro), PID 1 dostaje SIGTERM, graceful shutdown, `restart: always`
+`docker.sock` (ro), PID 1 dostaje SIGTERM, graceful shutdown, `restart: unless-stopped`
 wskrzesza. Żadnych nowych serwisów, socket zostaje read-only.
 
 **Wyjątek: `denorm-queue` dostaje `kill -INT 1` (SIGINT).** PID 1 w kontenerze
@@ -46,7 +46,7 @@ ignoruje każdy sygnał, dla którego proces nie zainstalował handlera, a PID 1
 `denorm-queue` to goły `python src/manage.py denorm_queue` — obsługuje tylko SIGINT
 (Pythonowy `KeyboardInterrupt`). Zwykły `kill 1` był więc no-opem: kontener nigdy się
 nie restartował (`StartedAt` bez zmian dzień po dniu). Z SIGINT proces kończy się
-czysto w < 1 s, a `restart: always` go podnosi. Ten sam powód stoi za
+czysto w < 1 s, a `restart: unless-stopped` go podnosi. Ten sam powód stoi za
 `stop_signal: SIGINT` tego serwisu (szybkie `docker stop`).
 
 Pozostałe serwisy obsługują SIGTERM (sprawdzone maską `SigCgt` w `/proc/1/status`

@@ -50,7 +50,7 @@ services:
   webserver-init:
     image: owasp/modsecurity-crs:nginx
     user: "0:0"
-    # Jednorazowy: ma sie wykonac i skonczyc. `restart: always` (jak reszta
+    # Jednorazowy: ma sie wykonac i skonczyc. `restart: unless-stopped` (jak reszta
     # serwisow w tym pliku) zapetlilby go w nieskonczonosc.
     restart: "no"
     logging: *default-logging
@@ -111,7 +111,7 @@ services:
     # wiec HTTP/3 ponizej dziala jak dotad. Szczegoly i uzasadnienie:
     # docs/architektura/waf.md
     image: owasp/modsecurity-crs:nginx
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
@@ -298,7 +298,7 @@ services:
 
   redis:
     image: redis:8.6.2
-    restart: always
+    restart: unless-stopped
     logging: *default-logging
     # --maxmemory + allkeys-lru: Redis sam ewiktuje klucze gdy zbliza sie
     # do wlasnego limitu, zamiast czekac az Docker zabije caly kontener.
