@@ -35,6 +35,7 @@ endif
 .PHONY: test
 test:
 	@bash scripts/test-config-path.sh
+	@bash scripts/test-prace-serwisowe.sh
 	@bash scripts/test-grafana-datasources.sh
 	@bash scripts/test-ssl-chain.sh
 	@bash scripts/test-rclone.sh
@@ -187,6 +188,7 @@ help:
 	@echo "    setup-autoupdate-cron  - Wpis cron pilnujacy petli (przezywa reboot i crash)"
 	@echo "    remove-autoupdate-cron - Usun wpis cron auto-aktualizacji"
 	@echo "    test-autoupdate        - Unit-testy scripts/autoupdate.sh"
+	@echo "    test-prace-serwisowe   - Unit-testy znacznika prac serwisowych"
 	@echo "    test-autoupdate-cron   - Unit-testy scripts/setup-autoupdate-cron.sh"
 	@echo "    git-bez-klucza         - origin po HTTPS: git fetch bez agenta/klucza SSH (push nadal SSH)"
 	@echo "    git-na-klucz           - origin z powrotem po SSH (pobieranie i push)"

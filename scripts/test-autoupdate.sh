@@ -144,6 +144,7 @@ chmod +x "$MOCK_BIN/screen"
 cat > "$MOCK_BIN/make" <<'EOF'
 #!/bin/sh
 echo "make-$1" >> "$MARKER"
+if [ "$1" = "run" ]; then echo "run-ok=${BPP_PRACE_SERWISOWE_OK:-}" >> "$MARKER"; fi
 if [ "$1" = "run" ] && [ -f "${AUTOUPDATE_LOCK_DIR:-}/owner" ]; then
 	sed 's/^/owner-/' "$AUTOUPDATE_LOCK_DIR/owner" >> "$MARKER"
 	owner_pid="$(sed -n 's/^pid=//p' "$AUTOUPDATE_LOCK_DIR/owner")"
@@ -189,6 +190,7 @@ run_cycle() {
 		MARKER="$MARKER" STATE_FILE="$STATE_FILE" \
 		AUTOUPDATE_LOCK_DIR="$LAST_LOCK_DIR" \
 		AUTOUPDATE_CRON_LOG="$TEST_ROOT/cron.log" \
+		BPP_PRACE_SERWISOWE_FILE="${PRACE:-$TEST_ROOT/brak-prac-serwisowych}" \
 		AUTOUPDATE_ZALEGLE_FILE="${ZALEGLE:-$TEST_ROOT/zalegle.$$.$RANDOM}" \
 		MOCK_CONTAINER_ID="${MOCK_CONTAINER_ID:-}" \
 		STY="${MOCK_STY:-}" \
@@ -680,6 +682,24 @@ else
 	petla_srodowisko screen -S bpp-test -X quit >/dev/null 2>&1 || true
 	czekaj_na_koniec_petli || true  # sprzatanie; ducha i tak ubije cleanup
 fi
+
+# 38. Znacznik prac serwisowych -> cykl pominiety mimo nowego commita i obrazu,
+# lock zwolniony, znacznik nietkniety.
+export PRACE="$TEST_ROOT/prace-serwisowe"
+printf 'kto=test\npowod=apt + reboot\nod=%s\nboot=x\n' "$(date +%s)" > "$PRACE"
+MOCK_GIT_REMOTE=BBB MOCK_IMAGE_CHANGE=1 run_cycle
+assert_not_deployed "prace serwisowe -> brak make run"
+if marker_has "git-pull"; then fail "prace serwisowe -> git pull nie powinien byc wolany"; else pass "prace serwisowe -> bez git pull"; fi
+assert_exit 0 "prace serwisowe -> exit 0"
+if [ -e "$LAST_LOCK_DIR" ]; then fail "prace serwisowe -> lock zostal"; else pass "prace serwisowe -> lock zwolniony"; fi
+if [ -f "$PRACE" ]; then pass "prace serwisowe -> znacznik nietkniety"; else fail "prace serwisowe -> znacznik zniknal"; fi
+rm -f "$PRACE"; unset PRACE
+
+# 39. Bez znacznika ten sam cykl wdraza (kontrola testu 38).
+MOCK_GIT_REMOTE=BBB MOCK_IMAGE_CHANGE=1 run_cycle
+assert_deployed "bez znacznika -> make run"
+# 40. Znacznik zalozony W TRAKCIE cyklu nie przerywa jego `make run` na bramce `up`.
+if marker_has "run-ok=1"; then pass "cykl po sprawdzeniu -> make run z BPP_PRACE_SERWISOWE_OK=1"; else fail "cykl po sprawdzeniu -> make run bez BPP_PRACE_SERWISOWE_OK=1"; fi
 
 echo ""
 echo "Wynik: $PASS PASS, $FAIL FAIL"

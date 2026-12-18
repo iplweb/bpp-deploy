@@ -260,6 +260,23 @@ if ! lock_acquire; then
 fi
 trap lock_release EXIT
 
+# --- Prace serwisowe: BPP celowo zatrzymany (scripts/prace-serwisowe.sh) -----
+# Sprawdzane PO zajeciu locka: kto zaklada znacznik, ten potem czeka, az lock
+# zwolni zywy cykl (iplweb-hosts upgrade.yml). Cykl, ktory zajal lock przed
+# znacznikiem, dokonczy sie, zanim prace rusza; kazdy pozniejszy zobaczy znacznik.
+# Sam plik, nie kod wyjscia skryptu: brak skryptu (stary checkout) nie moze
+# ani blokowac auto-update, ani przepuszczac go mimo znacznika.
+PRACE_FILE="${BPP_PRACE_SERWISOWE_FILE:-$REPO_DIR/.prace-serwisowe}"
+if [ -e "$PRACE_FILE" ]; then
+	_opis="$(BPP_PRACE_SERWISOWE_FILE="$PRACE_FILE" bash "$REPO_DIR/scripts/prace-serwisowe.sh" status 2>/dev/null || echo "znacznik $PRACE_FILE")"
+	log "Trwaja $_opis — pomijam cykl."
+	exit 0
+fi
+# Ten cykl sprawdzil znacznik pod lockiem; kto zaklada go pozniej, czeka na lock. Bramka
+# `make up` nie moze wiec przerwac NASZEGO `make run` w pol drogi (git pull i obrazy juz
+# sa, kontenery stare — patrz #obrazy-niewdrozone).
+export BPP_PRACE_SERWISOWE_OK=1
+
 cd "$REPO_DIR" || { log "BLAD: nie moge wejsc do $REPO_DIR."; exit 1; }
 
 # --- 1. Git: czy origin/main wyprzedza HEAD (fast-forward mozliwy)? ----------

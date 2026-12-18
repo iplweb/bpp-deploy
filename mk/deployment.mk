@@ -1,4 +1,4 @@
-.PHONY: all run refresh up up-quick up-appserver up-webserver stop rmrf restart restart-appserver health check-quic validate-env-quotes fix-env-quotes test-validate-env-quotes test-upgrade test-upgrade-clean autoupdate screen-with-autoupdate test-autoupdate setup-autoupdate-cron remove-autoupdate-cron test-autoupdate-cron git-bez-klucza git-na-klucz test-git-remote \
+.PHONY: all run refresh up prace-serwisowe-sprawdz prace-serwisowe-wlacz prace-serwisowe-wylacz prace-serwisowe-status up-quick up-appserver up-webserver stop rmrf restart restart-appserver health check-quic validate-env-quotes fix-env-quotes test-validate-env-quotes test-upgrade test-upgrade-clean autoupdate screen-with-autoupdate test-autoupdate test-prace-serwisowe setup-autoupdate-cron remove-autoupdate-cron test-autoupdate-cron git-bez-klucza git-na-klucz test-git-remote \
        proba-odtworzenia run-with-warning enable-site-down-warning disable-site-down-warning extend-site-down-warning status-site-down-warning test-deploy-with-warning
 
 all: run
@@ -41,7 +41,7 @@ pull: validate-env-quotes
 build:
 	docker compose build
 
-up: validate-env-quotes ask-missing-config db-autotune-auto ensure-config-files update-configs
+up: prace-serwisowe-sprawdz validate-env-quotes ask-missing-config db-autotune-auto ensure-config-files update-configs
 	@# NAJPIERW konsumenci bazy/redisa (appserver, workery, ...), POTEM up.
 	@# Odtworzenie dbserver/redis (przy zmianie obrazu/konfiguracji)
 	@# pod dzialajacymi workerami -> seria falszywych bledow polaczen w Sentry.
@@ -110,6 +110,29 @@ health:
 
 check-quic:
 	@bash scripts/check-quic-port.sh $(HOST)
+
+# === Znacznik prac serwisowych (scripts/prace-serwisowe.sh) ================
+# BPP celowo zatrzymany (apt + reboot z iplweb-hosts, restart bazy, admin):
+# `make up`/`make run` odmawiaja, auto-update pomija cykle, start przy starcie
+# systemu nie podnosi stosu. BPP_PRACE_SERWISOWE_OK=1 wymusza `make up`.
+prace-serwisowe-sprawdz:
+	@if [ "$${BPP_PRACE_SERWISOWE_OK:-0}" != "1" ] && [ -e "$${BPP_PRACE_SERWISOWE_FILE:-.prace-serwisowe}" ]; then \
+		echo "BPP: trwaja $$(bash scripts/prace-serwisowe.sh status)"; \
+		echo "  Zdejmij znacznik: make prace-serwisowe-wylacz  (albo wymus: BPP_PRACE_SERWISOWE_OK=1 make ...)"; \
+		exit 1; \
+	fi
+
+# POWOD przez srodowisko (make eksportuje zmienne z linii polecen), nie wklejany w
+# tekst polecenia: cudzyslow w powodzie nie zmieni komendy.
+prace-serwisowe-wlacz: export POWOD := $(POWOD)
+prace-serwisowe-wlacz:
+	@bash scripts/prace-serwisowe.sh wlacz "$$POWOD"
+
+prace-serwisowe-wylacz:
+	@bash scripts/prace-serwisowe.sh wylacz
+
+prace-serwisowe-status:
+	@bash scripts/prace-serwisowe.sh status
 
 run: pull build update-configs up
 	@echo ""
@@ -227,6 +250,9 @@ test-autoupdate-cron:
 # Unit-testy scripts/autoupdate.sh (mock git/docker/make, bez sieci/dockera).
 test-autoupdate:
 	@bash scripts/test-autoupdate.sh
+
+test-prace-serwisowe:
+	@bash scripts/test-prace-serwisowe.sh
 
 # Adres origin: HTTPS (pobieranie bez agenta/klucza SSH — petla auto-update pod
 # screenem agenta nie ma) albo z powrotem SSH. Logika: scripts/git-remote.sh.

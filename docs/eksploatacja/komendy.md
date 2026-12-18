@@ -66,6 +66,25 @@ padniętej sesji): [Przerwa techniczna z ostrzeżeniem](przerwa-techniczna.md).
     włączony profilem `COMPOSE_PROFILES=html2docx`) jest już **UP przed** prune,
     więc jego obraz jest w użyciu i prune go nie usunie.
 
+### Prace serwisowe (BPP celowo zatrzymany)
+
+```bash
+make prace-serwisowe-wlacz POWOD="wymiana dysku"   # Załóż znacznik
+make prace-serwisowe-status                        # Czy i od kiedy trwają prace
+make prace-serwisowe-wylacz                        # Zdejmij znacznik po pracach
+```
+
+Znacznik (plik `.prace-serwisowe` w katalogu repo) mówi: „BPP jest zatrzymany
+celowo, nie podnoś go sam”. Przeżywa reboot. Dopóki leży:
+
+- pętla auto-update pomija cykle (nie zrobi `make run` w trakcie prac),
+- `make up` i `make run` odmawiają (`BPP_PRACE_SERWISOWE_OK=1 make run` wymusza),
+- start BPP przy starcie systemu (jednostka `bpp-start` z iplweb-hosts) nie podnosi stosu.
+
+Zakłada go samo `make upgrade` w iplweb-hosts (apt + reboot) i zatrzymanie klientów
+bazy zewnętrznej; po udanym starcie BPP zdejmuje. Gdy prace się nie udały, znacznik
+**zostaje** — host stoi, aż ktoś sprawdzi, co padło, i zdejmie go ręcznie.
+
 ## Baza danych
 
 ```bash
@@ -250,6 +269,7 @@ make test-config-path        # Normalizacja ścieżki katalogu konfiguracyjnego
 make test-grafana-datasources # Render datasources.yaml (działa bez gettexta)
 make test-upgrade            # Próba generalna: migracje + start kandydata na kopii bazy
 make test-deploy-with-warning # Sesja wdrożenia z ostrzeżeniem (mocki, bez Dockera)
+make test-prace-serwisowe    # Znacznik prac serwisowych i bramka przed `make up`
 ```
 
 `test-waf`, `test-nginx-limits` i `test-alloy` **nie wymagają `.env`, działającej instalacji ani sieci
