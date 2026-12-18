@@ -111,7 +111,7 @@ esac
 
 # --- Lock (mkdir jest atomowy i przenosny; flock nie ma na macOS) ------------
 # Zajety lock: inny cykl auto-update trwa — nie nakladamy sie. (Reczny `make run`
-# locka NIE sprawdza; `make deploy` z iplweb-hosts bierze go sam, przez bpp-prace.sh.)
+# locka NIE sprawdza.)
 #
 # OSIEROCONY LOCK. SIGKILL (OOM killer, kill -9) i restart hosta omijaja
 # `trap EXIT`, a katalog zostaje na dysku — kazdy kolejny cykl konczylby sie na
@@ -206,9 +206,7 @@ lock_is_stale() {
 		return 0
 	fi
 	case "$owner_args" in
-		# bpp-prace: reczny deploy z iplweb-hosts (`make deploy` -> bpp-prace.sh deploy)
-		# bierze ten sam lock na czas git pull + make run.
-		*autoupdate.sh* | *bpp-prace*) return 1 ;;
+		*autoupdate.sh*) return 1 ;;
 	esac
 	lock_stale_reason="PID $owner_pid nalezy juz do innego procesu ($owner_args)"
 	return 0

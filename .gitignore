@@ -39,6 +39,7 @@ site/
 # Znacznik prac serwisowych (scripts/prace-serwisowe.sh)
 .prace-serwisowe
 .prace-serwisowe.tmp
+.prace-serwisowe.lock
 crontab.bak.*
 
 # Emacs backup / autosave / lockfiles
