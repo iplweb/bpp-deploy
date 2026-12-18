@@ -14,6 +14,38 @@ else
   endif
 endif
 
+# --- Znacznik prac serwisowych (scripts/prace-serwisowe.sh) ---
+#
+# Plik .prace-serwisowe = BPP zatrzymany CELOWO (apt + reboot z iplweb-hosts, restart
+# bazy zewnetrznej, prace admina). Dopoki lezy, make odmawia KAZDEGO celu spoza listy
+# ponizej: domyslnie zabronione, bo cel, ktory podnosi kontenery, latwo przeoczyc
+# (`compose run` podnosi zaleznosci, `make restart` robi `up -d`). Na liscie sa tylko
+# cele, ktore niczego nie uruchamiaja: odczyt, logi, `exec` do DZIALAJACYCH
+# kontenerow, kopie zapasowe, testy jednostkowe, sam znacznik i petla auto-update
+# (ona sama pomija cykle przy znaczniku). test-upgrade* stawia kandydata - zabroniony.
+# BPP_PRACE_SERWISOWE_OK=1 wymusza (swiadoma naprawa w trakcie prac); petla auto-update
+# ustawia je sama dla cyklu, ktory sprawdzil znacznik pod lockiem.
+# Testy: scripts/test-prace-serwisowe.sh.
+PRACE_SERWISOWE_PLIK := $(or $(BPP_PRACE_SERWISOWE_FILE),$(dir $(abspath $(firstword $(MAKEFILE_LIST)))).prace-serwisowe)
+PRACE_SERWISOWE_DOZWOLONE := help version prace-serwisowe-% \
+	ps ps-dbserver logs logs-% health doctor config-check debug-show-current-settings \
+	status-site-down-warning celery-inspect-% celery-stats \
+	shell shell-% dbshell dbshell-psql \
+	backup db-backup media-backup config-backup backup-cycle rclone-sync rclone-check \
+	rclone-config images-save stop \
+	autoupdate screen-with-autoupdate setup-autoupdate-cron remove-autoupdate-cron \
+	git-bez-klucza git-na-klucz test test-% ntfy-test
+PRACE_SERWISOWE_ZABRONIONE_TESTY := test-upgrade test-upgrade-clean test-upgrade-postgres
+ifneq ($(wildcard $(PRACE_SERWISOWE_PLIK)),)
+ifneq ($(BPP_PRACE_SERWISOWE_OK),1)
+_prace_odmowa := $(strip $(filter-out $(PRACE_SERWISOWE_DOZWOLONE),$(MAKECMDGOALS)) \
+	$(filter $(PRACE_SERWISOWE_ZABRONIONE_TESTY),$(MAKECMDGOALS)))
+ifneq ($(_prace_odmowa),)
+$(error BPP: trwaja prace serwisowe ($(shell sed -n 's/^powod=//p' '$(PRACE_SERWISOWE_PLIK)'), $(shell sed -n 's/^kto=//p' '$(PRACE_SERWISOWE_PLIK)')) - `make $(_prace_odmowa)` moze podniesc kontenery, odmawiam. Stan: make prace-serwisowe-status. Po pracach: make prace-serwisowe-wylacz. Swiadomie mimo prac: BPP_PRACE_SERWISOWE_OK=1 make $(MAKECMDGOALS))
+endif
+endif
+endif
+
 # --- Testy: dzialaja w OBU trybach ---
 #
 # Definiowane PRZED `ifdef FIRST_RUN` swiadomie. Swiezo sklonowane repo nie ma

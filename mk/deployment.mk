@@ -112,9 +112,9 @@ check-quic:
 	@bash scripts/check-quic-port.sh $(HOST)
 
 # === Znacznik prac serwisowych (scripts/prace-serwisowe.sh) ================
-# BPP celowo zatrzymany (apt + reboot z iplweb-hosts, restart bazy, admin):
-# `make up`/`make run` odmawiaja, auto-update pomija cykle, start przy starcie
-# systemu nie podnosi stosu. BPP_PRACE_SERWISOWE_OK=1 wymusza `make up`.
+# Glowna bramka siedzi w Makefile (kazdy cel spoza listy dozwolonych odmawia).
+# Ta tutaj to druga linia dla `make -f mk/deployment.mk up` i dla `run`, zanim
+# zacznie pull/build: `up` i `run` sprawdzaja znacznik jeszcze raz.
 prace-serwisowe-sprawdz:
 	@if [ "$${BPP_PRACE_SERWISOWE_OK:-0}" != "1" ] && [ -e "$${BPP_PRACE_SERWISOWE_FILE:-.prace-serwisowe}" ]; then \
 		echo "BPP: trwaja $$(bash scripts/prace-serwisowe.sh status)"; \
@@ -134,7 +134,7 @@ prace-serwisowe-wylacz:
 prace-serwisowe-status:
 	@bash scripts/prace-serwisowe.sh status
 
-run: pull build update-configs up
+run: prace-serwisowe-sprawdz pull build update-configs up
 	@echo ""
 	@echo "Deploy zakonczony. Diagnostyka powiadomien/uslug na zadanie: make doctor"
 

@@ -50,8 +50,24 @@ else
 	fail "BPP_PRACE_SERWISOWE_OK=1 -> bramka nadal odmawia"
 fi
 
+# Glowna bramka (Makefile): przy znaczniku kazdy cel spoza listy dozwolonych odmawia.
+# `make -n`: bez wykonywania; odmowe poznajemy po komunikacie (w repo bez .env
+# czesc celow nie istnieje - "brak regul" to nie odmowa bramki).
+# Wyjscie do zmiennej: pod pipefail kod make (2) przykrylby wynik grepa.
+odmawia() { local out; out="$(make -n -C "$REPO_DIR" "$@" 2>&1 >/dev/null || true)"; case "$out" in *'trwaja prace serwisowe'*) return 0 ;; esac; return 1; }
+for cel in run up restart refresh up-quick up-appserver migrate celery-status createsuperuser test-upgrade setup; do
+	if odmawia "$cel"; then pass "bramka: make $cel odmawia"; else fail "bramka: make $cel przepuszczony mimo znacznika"; fi
+done
+for cel in prace-serwisowe-status prace-serwisowe-wylacz logs ps health stop db-backup shell test-autoupdate help version; do
+	if odmawia "$cel"; then fail "bramka: make $cel zablokowany, a jest dozwolony"; else pass "bramka: make $cel dozwolony"; fi
+done
+if odmawia logs run; then pass "bramka: dozwolony + zabroniony w jednym wywolaniu -> odmowa"; else fail "bramka: logs run przepuszczony"; fi
+if BPP_PRACE_SERWISOWE_OK=1 odmawia run; then fail "bramka: BPP_PRACE_SERWISOWE_OK=1 nie przepuszcza"; else pass "bramka: BPP_PRACE_SERWISOWE_OK=1 przepuszcza"; fi
+if odmawia run BPP_PRACE_SERWISOWE_OK=1; then fail "bramka: OK=1 z linii polecen nie przepuszcza"; else pass "bramka: OK=1 z linii polecen przepuszcza"; fi
+
 bash "$SCRIPT" wylacz >/dev/null
 if [ -e "$BPP_PRACE_SERWISOWE_FILE" ]; then fail "wylacz nie usunal znacznika"; else pass "wylacz -> znacznik usuniety"; fi
+if odmawia run; then fail "bez znacznika: make run zablokowany"; else pass "bez znacznika: make run przepuszczony"; fi
 if make -s -C "$REPO_DIR" -f mk/deployment.mk prace-serwisowe-sprawdz >/dev/null 2>&1; then pass "bez znacznika -> bramka przepuszcza"; else fail "bez znacznika -> bramka odmawia"; fi
 if bash "$SCRIPT" wylacz >/dev/null; then pass "wylacz bez znacznika -> exit 0"; else fail "wylacz bez znacznika -> blad"; fi
 
