@@ -7,7 +7,8 @@
 # `make upgrade` w iplweb-hosts (apt + reboot), restart bazy zewnetrznej, admin.
 # Szanuja go:
 #   - scripts/autoupdate.sh  - pomija cykl (nie zrobi `make run` w trakcie prac),
-#   - `make up` / `make run` - odmawiaja (BPP_PRACE_SERWISOWE_OK=1 wymusza),
+#   - kazdy cel make spoza PRACE_SERWISOWE_DOZWOLONE (Makefile; m.in. up, run,
+#     migrate) - odmawia (BPP_PRACE_SERWISOWE_OK=1 wymusza),
 #   - start BPP przy starcie systemu (bpp-start.service z iplweb-hosts) - nie
 #     podnosi stosu.
 # Zdejmuje go ten, kto go zalozyl, po udanym starcie BPP. Po nieudanych pracach

@@ -78,7 +78,10 @@ Znacznik (plik `.prace-serwisowe` w katalogu repo) mówi: „BPP jest zatrzymany
 celowo, nie podnoś go sam”. Przeżywa reboot. Dopóki leży:
 
 - pętla auto-update pomija cykle (nie zrobi `make run` w trakcie prac),
-- `make up` i `make run` odmawiają (`BPP_PRACE_SERWISOWE_OK=1 make run` wymusza),
+- każdy cel `make` spoza listy dozwolonych (`PRACE_SERWISOWE_DOZWOLONE` w `Makefile`:
+  m.in. `make up`, `make run`, `make migrate`) odmawia; dozwolone są cele, które
+  stosu nie podnoszą (`shell`, `dbshell`, kopie, `health`, `prace-serwisowe-*`).
+  `BPP_PRACE_SERWISOWE_OK=1 make run` wymusza,
 - start BPP przy starcie systemu (jednostka `bpp-start` z iplweb-hosts) nie podnosi stosu.
 
 Zakłada go samo `make upgrade` w iplweb-hosts (apt + reboot) i zatrzymanie klientów

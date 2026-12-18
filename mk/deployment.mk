@@ -114,7 +114,9 @@ check-quic:
 # === Znacznik prac serwisowych (scripts/prace-serwisowe.sh) ================
 # Glowna bramka siedzi w Makefile (kazdy cel spoza listy dozwolonych odmawia).
 # Ta tutaj to druga linia dla `make -f mk/deployment.mk up` i dla `run`, zanim
-# zacznie pull/build: `up` i `run` sprawdzaja znacznik jeszcze raz.
+# zacznie pull/build. W jednym wywolaniu make wykonuje ja raz (na poczatku), nie
+# drugi raz przed samym `up`: znacznik zalozony w trakcie dlugiego `make run` nie
+# zatrzyma go - dlatego iplweb-hosts przed zatrzymaniem BPP czeka na reczne make.
 prace-serwisowe-sprawdz:
 	@if [ "$${BPP_PRACE_SERWISOWE_OK:-0}" != "1" ] && [ -e "$${BPP_PRACE_SERWISOWE_FILE:-.prace-serwisowe}" ]; then \
 		echo "BPP: trwaja $$(bash scripts/prace-serwisowe.sh status)"; \
