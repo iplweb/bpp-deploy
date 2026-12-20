@@ -1312,6 +1312,51 @@ strzel_importer PASS "straznik: nowy autor z apostrofem" "importer_publikacji/12
     --data-urlencode "zapisany_jako=O'Brien-Nowak S. P."
 
 # --------------------------------------------------------------------------
+# Konfigurator wygladu (10021): obrazki jako data URL w JSON-ie ustawien
+# --------------------------------------------------------------------------
+# FD 746: logo SVG z Illustratora w `konfig.logo_uczelni` dawalo 444 na
+# "Zastosuj". Grupy jak przy importerze: FP (realny ruch przechodzi), CENA
+# (co swiadomie przepuszczamy), kontrole (granice argumentu i sciezki).
+echo
+printf "%-6s %-46s %s\n" "WYNIK" "KONFIGURATOR WYGLADU (10021)" "SZCZEGOLY"
+printf "%s\n" "----------------------------------------------------------------------------------"
+KW="$TMP/konfigurator"
+mkdir -p "$KW"
+cat > "$KW/logo.svg" <<'SVG'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 27.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<svg version="1.1" id="Warstwa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 viewBox="0 0 400 120" style="enable-background:new 0 0 400 120;" xml:space="preserve">
+<style type="text/css">.st0{fill:#B71C1C;} .st1{font-family:'Arial-BoldMT';font-size:36px;}</style>
+<rect class="st0" width="120" height="120"/>
+<text transform="matrix(1 0 0 1 140 70)" class="st1">Akademia</text>
+</svg>
+SVG
+LOGO_SVG="data:image/svg+xml;base64,$(base64 -w0 "$KW/logo.svg")"
+# 1x1 PNG
+LOGO_PNG="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+kw_json() { printf '{"konfig":{"kolor_glowny":"#b71c1c","%s":"%s"}%s}' "$1" "$2" "${3:-}"; }
+KW_J=(-X POST -H "Content-Type: application/json" -H "X-CSRFToken: abc")
+for sciezka in zastosuj zapisz przymierz motywy/zapisz; do
+    strzel_importer PASS "FP: logo SVG na $sciezka/" "bpp/konfigurator-wygladu/$sciezka/" \
+        "${KW_J[@]}" --data-binary "$(kw_json logo_uczelni "$LOGO_SVG")"
+done
+strzel_importer PASS "FP: logo PNG na zastosuj/" "bpp/konfigurator-wygladu/zastosuj/" \
+    "${KW_J[@]}" --data-binary "$(kw_json logo_uczelni "$LOGO_PNG")"
+strzel_importer PASS "FP: grafika w tle SVG" "bpp/konfigurator-wygladu/zastosuj/" \
+    "${KW_J[@]}" --data-binary "$(kw_json tlo_obraz "$LOGO_SVG")"
+strzel_importer PASS "FP: favicon SVG" "bpp/konfigurator-wygladu/zastosuj/" \
+    "${KW_J[@]}" --data-binary "$(kw_json kolor_tla "#ffffff" ",\"favicon\":\"$LOGO_SVG\"")"
+strzel_importer BLOK "kontrola: <script> zamiast logo" "bpp/konfigurator-wygladu/zastosuj/" \
+    "${KW_J[@]}" --data-binary "$(kw_json logo_uczelni '<script>alert(1)</script>')"
+strzel_importer BLOK "kontrola: RCE w innym polu konfigu" "bpp/konfigurator-wygladu/zastosuj/" \
+    "${KW_J[@]}" --data-binary "$(kw_json napis_wlasny 'x; cat /etc/passwd')"
+strzel_importer BLOK "kontrola: logo SVG poza konfiguratorem" "bpp/szukaj/" \
+    "${KW_J[@]}" --data-binary "$(kw_json logo_uczelni "$LOGO_SVG")"
+strzel_importer BLOK "kontrola: logo SVG na konfigurator/demo/" "bpp/konfigurator-wygladu/demo/" \
+    "${KW_J[@]}" --data-binary "$(kw_json logo_uczelni "$LOGO_SVG")"
+
+# --------------------------------------------------------------------------
 # Przypadek osobny: legalne zadanie po HTTP/3
 # --------------------------------------------------------------------------
 # Nie siedzi w tablicy PRZYPADKI, bo tamte strzelaja `curl --http1.1` Z HOSTA,
