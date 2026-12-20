@@ -300,7 +300,7 @@ i bez `depends_on`:
 Dlatego kolejność startu pilnuje też sam obraz BPP
 ([iplweb/bpp#1519](https://github.com/iplweb/bpp/pull/1519)). Entrypointy
 `appserver`, `workerserver`, `celerybeat` i `denorm-queue` zaczynają od
-`czekaj_na_zaleznosci.py`, który co sekundę sprawdza:
+`czekaj_na_zaleznosci.py`, który sprawdza (Redisa i bazę co sekundę, migracje co 5 s):
 
 | Usługa | Czeka na |
 |---|---|
@@ -326,7 +326,7 @@ Zmienne (opcjonalne, w `$BPP_CONFIGS_DIR/.env`; trafiają do kontenerów przez
 | Zmienna | Domyślnie | Znaczenie |
 |---|---|---|
 | `BPP_CZEKAJ_TIMEOUT` | `0` | Limit czekania w sekundach; `0` = bez limitu. Po limicie kontener kończy się i restartuje go `restart: unless-stopped`. |
-| `BPP_CZEKAJ_LOG_CO` | `30` | Co ile sekund powtarzać linię `[czekaj]` (samo sprawdzanie jest co sekundę). |
+| `BPP_CZEKAJ_LOG_CO` | `30` | Co ile sekund powtarzać linię `[czekaj]` (samo sprawdzanie jest częstsze). |
 | `BPP_CZEKAJ_WYLACZ` | — | `1` = nie czekaj wcale (zachowanie starych obrazów). |
 
 Co z tego wynika dla wdrożenia:
