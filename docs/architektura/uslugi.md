@@ -88,6 +88,10 @@ Compose'owe `profiles:` trzymają te usługi poza domyślnym `docker compose up`
   `appserver` healthy (tranzytywnie `dbserver`).
 - `denorm-queue` wymaga `workerserver` healthy.
 - `celerybeat` używa `service_started` (nie `_healthy`) dla `appserver` — szybszy start.
+- `depends_on` działa tylko przy `docker compose up`. Po restarcie hosta albo demona
+  Docker podnosi kontenery naraz — wtedy kolejności pilnuje sam obraz BPP, który
+  przy starcie czeka na bazę, Redisa i migracje
+  ([szczegóły](../rozwoj/pulapki-wdrozenia.md#obraz-czeka-na-zaleznosci)).
 - `appserver` łączy się z bazą wprost, z [pulą połączeń w procesie](../konfiguracja/pula-polaczen.md)
   (domyślnie włączona); pozostałe usługi — bez puli.
 - Przy **odtwarzaniu** (`make up`) kolejność jest odwrotna niż przy starcie: najpierw
