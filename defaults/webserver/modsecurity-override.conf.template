@@ -1021,3 +1021,57 @@ SecRule REQUEST_FILENAME "@rx ^/importer_publikacji/(?:fetch/)?$" \
     nolog,\
     t:none,\
     ctl:ruleRemoveTargetByTag=attack-rce;ARGS:identifier"
+
+# ---------------------------------------------------------------------------
+# 10021: konfigurator wygladu — obrazki jako data URL w JSON-ie ustawien
+# ---------------------------------------------------------------------------
+# ZGLOSZENIE FD 746 (APOZ, 2026-12-20): redaktor klika "Zastosuj"
+# w Konfiguratorze wygladu i dostaje "Nie udalo sie zastosowac: NetworkError
+# when attempting to fetch resource" (Firefox) — to nasze 444, do Django nic
+# nie dochodzi. W access logu 40 prob:
+#
+#   "POST /bpp/konfigurator-wygladu/zastosuj/ HTTP/2.0" 444 0 147573
+#
+# Konfigurator wysyla ustawienia jako JSON, a w nich logo uczelni i grafike
+# w tle jako data URL (`konfig.logo_uczelni`, `konfig.tlo_obraz`) oraz nowy
+# favicon (`favicon`). Sam PREFIKS data URL zapala piec regul, wynik 25:
+#
+#   932235 / 932260 Remote Command Execution
+#     Matched Data: ;base64, found within ARGS:json.konfig.logo_uczelni
+#   934170 PHP data scheme attack (tag attack-ssrf)
+#     Matched Data: data:image/svg xml found within ARGS:json.konfig.logo_uczelni
+#   941130 XSS Filter - Category 3: Attribute Vector  (l;base64)
+#   941170 NoScript XSS InjectionChecker: Attribute Injection
+#
+# Widoki sa za logowaniem (uprawnienie do konfiguratora), ale nie sa
+# csrf_exempt. BPP sam waliduje te pola (motyw_kompilator.OBRAZY, RE_OBRAZ:
+# tylko data:image/{png,jpeg,webp,gif,svg+xml};base64, limit dlugosci).
+#
+# ZAKRES — wasko, jak 10019:
+#   - tylko cztery sciezki konfiguratora, ktore przyjmuja JSON z `konfig`,
+#   - tylko trzy argumenty z obrazkami,
+#   - z RCE (932) i SSRF (934) zdejmujemy cale rodziny: tresc to base64, nie
+#     idzie do powloki ani nie jest pobierana przez serwer,
+#   - z XSS (941) TYLKO dwie zmierzone reguly. `<script>` wklejony zamiast
+#     obrazka dalej sie blokuje (kontrola w test-waf.sh) — reszta 941 zostaje.
+#
+# Docelowo logo bedzie wgrywane osobno w ustawieniach Uczelni (zmiana w BPP);
+# wtedy z tej reguly wypadnie `logo_uczelni`.
+SecRule REQUEST_FILENAME "@rx ^/bpp/konfigurator-wygladu/(?:zapisz|zastosuj|przymierz|motywy/zapisz)/$" \
+    "id:10021,\
+    phase:1,\
+    pass,\
+    nolog,\
+    t:none,\
+    ctl:ruleRemoveTargetByTag=attack-rce;ARGS:json.konfig.logo_uczelni,\
+    ctl:ruleRemoveTargetByTag=attack-ssrf;ARGS:json.konfig.logo_uczelni,\
+    ctl:ruleRemoveTargetById=941130;ARGS:json.konfig.logo_uczelni,\
+    ctl:ruleRemoveTargetById=941170;ARGS:json.konfig.logo_uczelni,\
+    ctl:ruleRemoveTargetByTag=attack-rce;ARGS:json.konfig.tlo_obraz,\
+    ctl:ruleRemoveTargetByTag=attack-ssrf;ARGS:json.konfig.tlo_obraz,\
+    ctl:ruleRemoveTargetById=941130;ARGS:json.konfig.tlo_obraz,\
+    ctl:ruleRemoveTargetById=941170;ARGS:json.konfig.tlo_obraz,\
+    ctl:ruleRemoveTargetByTag=attack-rce;ARGS:json.favicon,\
+    ctl:ruleRemoveTargetByTag=attack-ssrf;ARGS:json.favicon,\
+    ctl:ruleRemoveTargetById=941130;ARGS:json.favicon,\
+    ctl:ruleRemoveTargetById=941170;ARGS:json.favicon"
