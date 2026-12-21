@@ -79,6 +79,46 @@ client_header_timeout 15s;
 send_timeout          30s;
 
 # ============================================================================
+# TLS — protokoly i szyfry (kontekst http: wszystkie vhosty + catch-all)
+# ============================================================================
+# W kontekscie http, nie w vhoscie: wersje protokolu negocjuje sie, zanim
+# nginx wybierze vhost po SNI, wiec liczy sie ustawienie serwera DOMYSLNEGO
+# dla :443 — a to catch-all nizej. Jedno miejsce = brak rozjazdu.
+#
+# Tylko TLS 1.2 i 1.3 (1.0/1.1 wycofane, RFC 8996). Szyfry TLS 1.2: wylacznie
+# ECDHE (forward secrecy) z AEAD (GCM, ChaCha20) — profil "intermediate"
+# Mozilli. TLS 1.3 ma wlasna, zawsze bezpieczna liste (ssl_ciphers jej nie
+# dotyczy). ssl_prefer_server_ciphers off: wszystkie szyfry z listy sa dobre,
+# a klient wie lepiej, czy ma sprzetowe AES (inaczej ChaCha20).
+# Obraz CRS nie ustawia tych dyrektyw w nginx.conf (sprawdzone na
+# 4.31.0-nginx-*) — gdyby zaczal, nginx -t zglosi duplikat i trzeba stad usunac.
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+ssl_prefer_server_ciphers off;
+
+# ============================================================================
+# /media/ — Content-Security-Policy: sandbox dla dokumentow aktywnych
+# ============================================================================
+# Pliki w /media/ wgrywaja uzytkownicy (zalaczniki, zgloszenia anonimow,
+# logotypy). HTML albo SVG otwarty z naszej domeny wykonalby swoj JavaScript
+# w kontekscie BPP (sesja, CSRF). `sandbox` traktuje taki dokument jak obcy
+# origin bez skryptow — nawet jesli przegladarka go wyrenderuje.
+#
+# Tylko dla typow, ktore przegladarka renderuje jako dokument ze skryptami.
+# NIE dla wszystkiego: PDF pod `CSP: sandbox` w Chrome sie nie wyswietla
+# (wbudowana przegladarka PDF nie dziala w piaskownicy) — a PDF-y to
+# wiekszosc /media/. Pusta wartosc = add_header nie wysyla naglowka.
+map $sent_http_content_type $bpp_media_csp {
+    default                         "";
+    ~*^text/html                    "sandbox";
+    ~*^application/xhtml            "sandbox";
+    ~*^image/svg                    "sandbox";
+    ~*^text/xml                     "sandbox";
+    ~*^application/xml              "sandbox";
+    ~*^text/xsl                     "sandbox";
+}
+
+# ============================================================================
 # RATE LIMITING — strefy (kontekst http)
 # ============================================================================
 # Strefy limitow requestow uzywane przez locationy w _bpp-locations.conf

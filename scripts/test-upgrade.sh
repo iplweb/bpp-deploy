@@ -308,13 +308,14 @@ shadow_restore_db "$BACKUP_TAR" "$BACKUP_DIRNAME" "$DB_USER" "$DB_NAME" "$PARALL
 echo "=== [6/7] manage.py migrate obrazem ${APPSERVER_REPO}:${CANDIDATE} ==="
 # Entrypoint nadpisany: zadnych faz startowych (staticfiles, gunicorn) -
 # wylacznie migracja. --env-file daje komplet zmiennych jak w produkcji,
-# -e nadpisuje hosty na shadow.
+# -e nadpisuje hosty na shadow (i zeruje haslo Redisa — shadow-redis go nie ma).
 set +e
 docker run --rm --network "$SHADOW_NET" \
     --env-file "$ENV_FILE" \
     -e DJANGO_BPP_DB_HOST="$SHADOW_DB" \
     -e DJANGO_BPP_DB_PORT=5432 \
     -e DJANGO_BPP_REDIS_HOST="$SHADOW_REDIS" \
+    -e DJANGO_BPP_REDIS_PASSWORD= \
     --memory "$SHADOW_MIGRATE_MEM" \
     --entrypoint python \
     "${APPSERVER_REPO}:${CANDIDATE}" src/manage.py migrate --noinput

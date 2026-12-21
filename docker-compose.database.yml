@@ -24,6 +24,12 @@ services:
     # konfiguracje dostaja wartosc z init-configs. Tagi: https://hub.docker.com/_/postgres
     image: postgres:${DJANGO_BPP_POSTGRESQL_VERSION:-${DJANGO_BPP_DBSERVER_PG_VERSION:-16.13}}
     restart: unless-stopped
+    # Tylko siec `dane` (wewnetrzna, zadeklarowana w
+    # docker-compose.infrastructure.yml): widza ja klienci bazy — appserver,
+    # authserver, workery, celerybeat, denorm-queue, Grafana i Netdata
+    # (monitoring). Webserver, GROBID i html2docx juz nie.
+    networks:
+      - dane
     # Service-level env_file wstrzykuje .env do RUNTIME kontenera. UWAGA:
     # include-level env_file w docker-compose.yml sluzy TYLKO interpolacji
     # compose i NIE trafia do kontenera - dlatego potrzebny jest ten wpis. Daje

@@ -31,6 +31,7 @@ TLS, jest edge'em). Wartości to ~2× zmierzony szczytowy **legalny** req/s per 
 | **`/admin/`** | 50 r/s | 50 | Edytorów jest garstka — realnego nie tyka; siatka na brute-force loginu i skanery. |
 | **`/api/`** (w tym `/api/v1/`) | 60 r/s | 60 | Integracje mają więcej luzu niż przeglądarka, ale jeden IP nie zapcha workerów. |
 | **reszta** (`location /`) | 100 r/s | 100 | Publiczny serwis. Statyki to omijają, więc to 100 *dynamicznych* req/s na IP. |
+| **`/__external_auth/`** (authserver) | 50 r/s | 50 | Strefa `/admin/`: tu jest formularz logowania do paneli (hasła superuserów), więc ta sama siatka na brute-force. Bez limitu globalnego — authserver to osobny proces. |
 
 Wszystkie z `nodelay` — szpila (np. kilkanaście XHR-ów z jednego otwarcia
 strony) jest serwowana **od ręki**, a nie kolejkowana z opóźnieniem. `rate` to
@@ -140,7 +141,10 @@ docker compose logs webserver | grep 25-render
 **Co jest poza limitem globalnym:** `/static/`, `/media/`, `/healthz` i panele
 za auth (tak jak w przypadku limitów per IP) oraz **WebSockety**
 (`/asgi/notifications/`) — wiszą godzinami, więc liczone w limicie równoległości
-zjadałyby go samym faktem, że redaktorzy mają otwarte karty.
+zjadałyby go samym faktem, że redaktorzy mają otwarte karty. Zwolnienie dotyczy
+**wyłącznie** nagłówka `Upgrade: websocket` (bez względu na wielkość liter).
+Do grudnia 2026 mapa zwalniała **każdy** niepusty `Upgrade` — wystarczyło dopisać
+`Upgrade: x` do zwykłego GET-a, żeby ominąć limit równoległości.
 
 !!! warning "Globalny limit dotyka też legalnych użytkowników"
     Tak jest z definicji: gdy scraper wyczerpie pulę, 429 dostają wszyscy, do czasu
@@ -166,7 +170,69 @@ ograniczają:
 
 Sprawdzenie na żywym nginksie: `make test-nginx-limits` (pula wspólna dla
 różnych IP, 429 ponad limit równoległości, WebSockety i `/static/` poza
-limitem, błędne wartości i `0`).
+limitem, inny nagłówek `Upgrade` liczony do limitu, błędne wartości i `0`).
+
+## Rozmiar ciała żądania {#rozmiar-ciala-zadania}
+
+Do grudnia 2026 cały serwis miał `client_max_body_size 120M` — także dla
+anonimów, na każdej ścieżce. Dziś limit jest **per ścieżka**, a wartości
+generuje `25-render-bpp-limits.sh` ze zmiennych `.env`:
+
+| Zmienna w `.env` | Domyślnie | Gdzie działa |
+|---|---|---|
+| `BPP_NGINX_MAX_BODY_MB` | `25` | Cały serwis (kontekst `server`). |
+| `BPP_NGINX_MAX_BODY_DUZE_MB` | `120` | Ścieżki z dużymi plikami — wszystkie wymagają zalogowania: `/admin/`, `/importer_publikacji/`, `/import_pracownikow/`, `/import_polon/`, `/import_list_ministerialnych/`, `/import_list_if/`, `/import_dyscyplin/`, `/import_punktacji_zrodel/`, `/importer_autorow_pbn/`, `/integrator2/`, `/mcp/`, `/api/v1/redakcja/`. |
+| `BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB` | `ZGLOS_MAX_LACZNY_ROZMIAR_MB` + 20 (= 70) | Formularz zgłoszeń publikacji (`/zglos_publikacje/`, dostępny dla anonimów). |
+
+- Limity BPP, do których to dopasowano (grudzień 2026): importy do 100 MB,
+  PDF w importerze publikacji 50 MB, redakcja przez API 50 MB, zgłoszenie
+  łącznie `ZGLOS_MAX_LACZNY_ROZMIAR_MB` (domyślnie 50 MB). +20 MB w zgłoszeniach
+  to zapas na resztę formularza i narzut multipart.
+- **`0`** = bez limitu nginksa; pusta albo błędna wartość = domyślna
+  (z ostrzeżeniem w logu, jak przy limicie globalnym).
+- Za duże ciało dostaje **413** od nginksa, zanim dotrze do Django.
+- **Furtka awaryjna:** jeśli po aktualizacji jakiś upload, którego tu nie
+  przewidziano, dostaje 413, ustaw `BPP_NGINX_MAX_BODY_MB=120` (stare
+  zachowanie) i `make up-webserver`, a ścieżkę zgłoś — trafi do listy wyżej.
+- Nowa funkcja BPP z uploadem powyżej 25 MB = nowy `location` w
+  `_bpp-locations.conf` z `include /etc/nginx/conf.d/bpp-body-duze.inc;`
+  (prefiks bez `^~`, z tymi samymi limitami żądań co `location /`).
+- ModSecurity ma własny limit (`MODSEC_REQ_BODY_LIMIT`, 126 MiB) — musi zostać
+  ≥ największemu z powyższych ([WAF](waf.md#konfiguracja)).
+
+`make test-nginx-limits` sprawdza każdą klasę ścieżek, także dla ciała
+wysyłanego `Transfer-Encoding: chunked` (nginx nie zna wtedy rozmiaru z góry).
+
+## IP klienta za zaufanym proxy {#real-ip}
+
+nginx jest brzegiem: klucz limitów to adres połączenia (`$binary_remote_addr`).
+Gdy przed serwerem stoi jeszcze **load balancer albo reverse proxy uczelni**,
+wszystkie żądania mają adres tego proxy — limity per IP łączą wtedy wszystkich
+użytkowników w jeden kubełek, a logi pokazują jeden adres.
+
+`BPP_NGINX_REAL_IP_FROM` (pusta domyślnie) przyjmuje listę adresów lub
+podsieci tego proxy, oddzielonych przecinkami lub spacjami:
+
+```bash
+BPP_NGINX_REAL_IP_FROM=192.0.2.10, 198.51.100.0/24
+```
+
+Webserver generuje wtedy `set_real_ip_from` dla każdego wpisu,
+`real_ip_header X-Forwarded-For` i `real_ip_recursive on`. Wpis, który nie
+wygląda na adres, jest pomijany z ostrzeżeniem (nie kładzie nginksa).
+
+!!! danger "Tylko adresy proxy, które SAME ustawiają `X-Forwarded-For`"
+    Każdy adres z tej listy może podać dowolne IP klienta. Nie wpisuj tu
+    podsieci Dockera ani „całej sieci uczelni na wszelki wypadek” — kontener albo
+    komputer z tej sieci mógłby się podszyć pod dowolny adres i ominąć limity
+    per IP.
+
+    Bez proxy przed serwerem **nic nie ustawiaj**. Docker publikuje porty
+    `80`/`443` przez `docker-proxy` albo NAT (iptables); w typowej instalacji
+    (natywny Docker, iptables włączone) nginx widzi prawdziwy adres klienta.
+    Jeśli w logach webservera wszystkie żądania mają adres bramy Dockera
+    (`172.x.0.1`), to Docker działa z `userland-proxy` bez NAT-u —
+    rozwiązaniem jest konfiguracja Dockera, nie `BPP_NGINX_REAL_IP_FROM`.
 
 ## Spowalnianie per IP {#spowalnianie-per-ip}
 

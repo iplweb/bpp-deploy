@@ -37,6 +37,10 @@ services:
     # w 2026-04-18). Default 17 jesli .env nie ma zadnej z nich.
     image: postgres:${DJANGO_BPP_POSTGRESQL_VERSION_MAJOR:-${DJANGO_BPP_POSTGRESQL_DB_VERSION:-17}}-alpine
     restart: unless-stopped
+    # Wartownik zostaje w sieci `default` (bez `networks:`): laczy sie z baza
+    # POZA Dockerem, wiec potrzebuje wyjscia na zewnatrz, a `dane` jest
+    # wewnetrzna. Klienci bazy (appserver, workery) tez siegaja do niej przez
+    # `default`; Grafana i Netdata — przez `panele`. Mapa: docs/architektura/sieci.md.
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
       PGPASSWORD: ${DJANGO_BPP_DB_PASSWORD}

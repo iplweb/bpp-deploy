@@ -11,7 +11,11 @@ services:
     image: mcuadros/ofelia:0.3.21
     restart: unless-stopped
     logging: *default-logging
-    env_file: ${BPP_CONFIGS_DIR}/.env
+    # BEZ env_file: Ofelia nie czyta niczego z .env w czasie dzialania.
+    # Harmonogramy i polecenia bierze z labeli (Compose interpoluje je z .env
+    # na hoscie), job-exec wykonuje sie w srodowisku kontenera docelowego,
+    # a job-run (certbot) dostaje wylacznie wolumeny z labela. Dawniej
+    # dostawala caly .env, czyli SECRET_KEY i haslo bazy — po nic.
     depends_on:
       - appserver
     command: daemon --docker
@@ -71,6 +75,11 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=django_bpp.settings.auth_server
     env_file: ${BPP_CONFIGS_DIR}/.env
+    # default: za nginksem (/__external_auth/, auth_request); dane: baza i
+    # sesje w Redisie. Mapa sieci: docs/architektura/sieci.md.
+    networks:
+      - default
+      - dane
     depends_on:
       dbserver:
         condition: service_healthy
@@ -113,8 +122,13 @@ services:
       # nizej). Gdy nie dziala, BPP degraduje sie lagodnie: konfigurator
       # proponuje zapisanie motywu zamiast zastosowania, stary motyw zostaje.
       DJANGO_BPP_MOTYW_KOMPILATOR_URL: ${BPP_MOTYW_KOMPILATOR_URL:-http://motyw-kompilator:8095}
+    # default: za nginksem + wyjscie do internetu (PBN, Crossref, baza
+    # zewnetrzna); dane: Redis i lokalna baza; sidecary: GROBID i html2docx;
+    # motyw-kompilator: kompilator motywow. Mapa: docs/architektura/sieci.md.
     networks:
       - default
+      - dane
+      - sidecary
       - motyw-kompilator
     volumes:
       - staticfiles:/staticroot
@@ -208,11 +222,21 @@ services:
   # restart: unless-stopped wystarcza. Bez docker.sock - to byla cala pointa zmiany.
   # Obraz wersjonowany niezaleznie od DOCKER_VERSION bpp (pin przez
   # HTML2DOCX_VERSION w .env).
+  #
+  # Domyslny obraz PRZYPIETY do digestu (dawniej plywajace `latest`); tag
+  # `latest` z 2026-07-24 nie ma odpowiednika z numerem wersji (`1.0.0` to
+  # starszy build). HTML2DOCX_VERSION w .env nadal wygrywa (np. `1.0.0`).
+  #
+  # Tylko siec `sidecary` (wewnetrzna): parsuje HTML z danych BPP, wiec nie
+  # widzi Redisa, bazy ani paneli i nie ma wyjscia do internetu. Wolaja go
+  # appserver i workerserver (eksport oswiadczen w Celery).
   html2docx:
-    image: iplweb/html2docx:${HTML2DOCX_VERSION:-latest}
+    image: iplweb/html2docx:${HTML2DOCX_VERSION:-latest@sha256:f46cd1f958e2a44504242681061fa371a44d3a00c092a8371b95823573a1df83}
     profiles: ['html2docx']
     restart: unless-stopped
     logging: *default-logging
+    networks:
+      - sidecary
 
   # === GROBID (odczyt metadanych publikacji z PDF) ===
   # OPCJONALNY sidecar: importer publikacji (kafelek „Plik PDF”) i formularz
@@ -242,10 +266,17 @@ services:
   # BEZ labela autoheal=true: nieudana rozgrzewka/isalive daje `unhealthy`
   # (widac w post-deploy-check), ale nie petle restartow. start_period dlugi,
   # bo wczytanie modeli trwa; timeout > --max-time curla w skrypcie (140 s).
+  #
+  # Tylko siec `sidecary` (wewnetrzna): GROBID parsuje PDF-y od ANONIMOW
+  # (formularz zgloszen), wiec przejecie go przez spreparowany plik nie moze
+  # dawac dostepu do Redisa (kolejka Celery, cache z pickle), bazy ani paneli.
+  # Wolaja go appserver i workerserver (importer publikacji w Celery).
   grobid:
     image: grobid/grobid:${GROBID_VERSION:-0.9.1-crf}
     profiles: ['grobid']
     restart: unless-stopped
+    networks:
+      - sidecary
     environment:
       JAVA_OPTS: "-Xmx512m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC"
     volumes:
@@ -330,7 +361,9 @@ services:
     image: certbot/certbot:v3.3.0
     profiles: ['letsencrypt']
     logging: *default-logging
-    env_file: ${BPP_CONFIGS_DIR}/.env
+    # BEZ env_file: scripts/letsencrypt.sh czyta .env na hoscie i podaje
+    # certbotowi wszystko w argumentach (domeny, e-mail). Kontener nie
+    # potrzebuje sekretow BPP.
     volumes:
       - acme-challenge:/var/www/certbot
       - ${BPP_CONFIGS_DIR}/letsencrypt:/etc/letsencrypt
@@ -338,6 +371,10 @@ services:
 networks:
   # Tylko appserver <-> motyw-kompilator; `internal` = bez wyjscia do internetu.
   motyw-kompilator:
+    internal: true
+  # appserver + workerserver <-> GROBID, html2docx; `internal` = bez wyjscia
+  # do internetu (GROBID dziala z consolidateHeader=0, CrossRef dociaga BPP).
+  sidecary:
     internal: true
 
 volumes:

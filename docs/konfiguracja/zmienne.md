@@ -91,6 +91,21 @@ Ustawienia poczty (także osobny nadawca i serwer dla każdej uczelni w instalac
 wielouczelnianej, `EMAIL_URL_<SKRÓT>`) opisuje dokumentacja BPP:
 [Poczta wychodząca](https://iplweb.github.io/bpp/administrator/zaawansowane/#poczta-wychodzaca).
 
+### Ostrzeżenie: poczta bez szyfrowania {#email-bez-tls}
+
+`EMAIL_URL=smtp://…` (bez `+tls` / `+ssl`) wysyła login i hasło SMTP oraz treść
+maili — w tym linki resetu hasła — otwartym tekstem. `make config-check` i
+`make doctor` pokazują wtedy ostrzeżenie (nie błąd: relay w sieci uczelni na
+porcie 25 bez logowania bywa świadomym wyborem). Jeśli serwer pozwala, użyj
+`smtp+tls://serwer:587` (STARTTLS) albo `smtp+ssl://serwer:465`.
+
+## Błąd: niebezpieczne znaki w haśle Redisa {#haslo-redisa}
+
+`DJANGO_BPP_REDIS_PASSWORD` (opt-in, [Sieci → Hasło Redisa](../architektura/sieci.md#haslo-redisa))
+trafia do URL-a `redis://:HASLO@redis:6379/…`. `make config-check` kończy się
+błędem, gdy hasło ma znaki spoza liter, cyfr i `. _ ~ -`. Bezpieczne hasło:
+`openssl rand -hex 32`.
+
 ## Ostrzeżenie: niezgodna polityka haseł {#polityka-hasel}
 
 Od BPP 2026.10 ([iplweb/bpp#892](https://github.com/iplweb/bpp/pull/892)) hasło ma co
@@ -161,6 +176,13 @@ Wymuszenie zmiany hasła po podejrzeniu wycieku robi się w BPP poleceniem
 | `DJANGO_BPP_FRESHDESK_WIDGET_JWT_SECRET` | sekret | *(pusta)* | tak | tak | Sekret JWT widgetu (Freshdesk: Admin &gt; Account &gt; Security &gt; Widget settings; pusta = bez JWT) |
 
 <!-- rejestr:end -->
+
+Zmienne strojenia (poza rejestrem, opisane przy swojej funkcji): limity nginksa
+`BPP_NGINX_*` — [Rate limiting](../architektura/rate-limiting.md) (w tym
+[rozmiar ciała żądania](../architektura/rate-limiting.md#rozmiar-ciala-zadania)
+i [IP klienta za proxy](../architektura/rate-limiting.md#real-ip)); podsieć paneli
+`BPP_SIEC_PANELE` i hasło Redisa `DJANGO_BPP_REDIS_PASSWORD` —
+[Sieci Dockera](../architektura/sieci.md).
 
 Szczegóły poszczególnych funkcji: [SSL](ssl.md),
 [backup i rclone](../eksploatacja/backup-i-rclone.md),

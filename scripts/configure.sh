@@ -100,7 +100,24 @@ if [ "$TRYB" = sprawdz ]; then
 		*://127.0.0.1*|*://localhost*|*@127.0.0.1*|*@localhost*)
 			echo "  ✗ EMAIL_URL=$(rej_pokaz sekret "$email_url"): wskazuje na localhost — w kontenerze appservera nie ma serwera SMTP, maile nie wyjda"
 			bledy=$((bledy + 1)) ;;
+		# Poczta bez szyfrowania: `smtp://` (bez +tls/+ssl) wysyla login i haslo
+		# SMTP oraz tresc maili (linki resetu hasla!) otwartym tekstem. Bywa
+		# swiadomym wyborem (relay w sieci uczelni na porcie 25 bez logowania),
+		# wiec tylko ostrzezenie, nie blad.
+		smtp://*)
+			echo "  ⚠ EMAIL_URL=$(rej_pokaz sekret "$email_url"): poczta BEZ szyfrowania (smtp://) — haslo SMTP i linki resetu hasla ida otwartym tekstem. Jesli serwer pozwala: smtp+tls://...:587 (STARTTLS) albo smtp+ssl://...:465." >&2 ;;
 	esac
+	# Haslo Redisa (opt-in) trafia do URL-a brokera (redis://:HASLO@redis...)
+	# w Flowerze i BPP. Znaki spoza zestawu "bezpiecznego w URL" (/, @, :, %,
+	# +, ...) rozbijaja ten URL — Flower i Celery nie polacza sie z Redisem.
+	if rej_env_has DJANGO_BPP_REDIS_PASSWORD; then
+		redis_pw="$(rej_env_get DJANGO_BPP_REDIS_PASSWORD)"
+		case "$redis_pw" in
+			*[!A-Za-z0-9._~-]*)
+				echo "  ✗ DJANGO_BPP_REDIS_PASSWORD: niedozwolone znaki — tylko litery, cyfry i . _ ~ - (haslo idzie do URL-a redis://). Wygeneruj: openssl rand -hex 32"
+				bledy=$((bledy + 1)) ;;
+		esac
+	fi
 	if [ "$bledy" -gt 0 ]; then
 		echo "Zmienne operatora: ${bledy} z bledna wartoscia w ${REJ_ENV} — popraw: make configure"
 		exit 1

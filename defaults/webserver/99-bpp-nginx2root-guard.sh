@@ -8,7 +8,8 @@
 # HTTP/3 off in the RENDERED config; on a fixed nginx it does nothing.
 #
 # Why it exists: our templates have h2/h3 ON, and the image tag
-# (owasp/modsecurity-crs:nginx) floats. `make up` does NOT pull images (only
+# (owasp/modsecurity-crs, pinned since 2026-12 but bumpable) may point to an
+# image the host has not pulled yet. `make up` does NOT pull images (only
 # `make run`/`make pull` do), so `git pull && make up` on a host whose local
 # image still has nginx 1.30.6 would turn h2 back on over the vulnerable binary.
 # This script makes the template safe regardless of which image is local.

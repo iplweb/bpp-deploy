@@ -18,6 +18,18 @@
 #
 # Zakres ID: 1-99999 jest zarezerwowany dla regul lokalnych. CRS uzywa
 # 900000-999999, wiec nie ma ryzyka kolizji.
+#
+# WYJATKI SCIEZKOWE: REQUEST_FILENAME + t:normalizePath, NIE REQUEST_URI.
+# REQUEST_URI to surowe URI z klienta. Wzorzec `^/grafana(/|$)` na nim pasowal
+# do `/grafana/../bpp/szukaj/?q=<script>` — nginx kierowal to do appservera
+# (location po znormalizowanej sciezce), a WAF byl wylaczony (10006).
+# Zmierzone 2026-12-21: 200 zamiast blokady dla 10002, 10003, 10006, 10009.
+# Glowna zapora jest teraz w nginksie (segment `..` -> 400, _bpp-locations.conf,
+# przed ModSecurity); tutaj obrona w glab: REQUEST_FILENAME to sama sciezka
+# (bez query stringu — patrz 10009), a t:normalizePath zwija `/x/../` tak,
+# jak zrobil to nginx przy wyborze locationu. Wyjatek 10001 (`@streq
+# /healthz`) zostaje na REQUEST_URI: dokladna rownosc, `..` jej nie oszuka.
+# Nowa regula z wyjatkiem po sciezce = REQUEST_FILENAME + t:none,t:normalizePath.
 
 # ---------------------------------------------------------------------------
 # 10001: healthcheck Dockera nie trafia do audit logu
@@ -60,11 +72,13 @@ SecRule REQUEST_URI "@streq /healthz" \
 # dbtemplates: superuser edytuje szablony HTML w panelu admina, czyli POST-uje
 # surowy HTML z JavaScriptem. To kanoniczny falszywy alarm rodziny 941 (XSS),
 # opisany wprost w dokumentacji CRS.
-SecRule REQUEST_URI "@beginsWith /admin/dbtemplates/" \
+SecRule REQUEST_FILENAME "@beginsWith /admin/dbtemplates/" \
     "id:10002,\
     phase:1,\
     pass,\
     nolog,\
+    t:none,\
+    t:normalizePath,\
     ctl:ruleEngine=DetectionOnly"
 
 # DjangoQL: uzytkownik wpisuje tam dowolny tekst zapytania, wiec zapalic sie
@@ -76,11 +90,13 @@ SecRule REQUEST_URI "@beginsWith /admin/dbtemplates/" \
 #   /bpp/zapytanie/     — interfejs uzytkownika (bpp/src/bpp/urls.py:113),
 #   /api/v1/zapytanie/  — wariant API.
 # Ten pierwszy jest wazniejszy: to w nim ludzie realnie pisza zapytania.
-SecRule REQUEST_URI "@rx ^/(bpp|api/v1)/zapytanie/" \
+SecRule REQUEST_FILENAME "@rx ^/(bpp|api/v1)/zapytanie/" \
     "id:10003,\
     phase:1,\
     pass,\
     nolog,\
+    t:none,\
+    t:normalizePath,\
     ctl:ruleEngine=DetectionOnly"
 
 # ---------------------------------------------------------------------------
@@ -139,11 +155,13 @@ SecRule REQUEST_URI "@rx ^/(bpp|api/v1)/zapytanie/" \
 # i Netdata (lacznie ze 100 KB dashboardem) przechodza czysto. Wykluczenie
 # obejmuje mimo to wszystkie cztery — sa tej samej natury (obcy dashboard za
 # auth), a kolejna ich wersja moze wprowadzic wlasny falszywy alarm.
-SecRule REQUEST_URI "@rx ^/(grafana|dozzle|flower|netdata)(/|$)" \
+SecRule REQUEST_FILENAME "@rx ^/(grafana|dozzle|flower|netdata)(/|$)" \
     "id:10004,\
     phase:1,\
     pass,\
     nolog,\
+    t:none,\
+    t:normalizePath,\
     ctl:ruleRemoveById=950000-959999"
 
 # ---------------------------------------------------------------------------
@@ -244,11 +262,13 @@ SecRule REQUEST_PROTOCOL "@rx ^(HTTP/)?[23]\." \
 # szukany tekst), ale nikt tego nie zmierzyl, a spekulatywne poszerzanie
 # wykluczen to dokladnie ten nawyk, ktory ta konfiguracja stara sie trzymac
 # w ryzach.
-SecRule REQUEST_URI "@rx ^/grafana(/|$)" \
+SecRule REQUEST_FILENAME "@rx ^/grafana(/|$)" \
     "id:10006,\
     phase:1,\
     pass,\
     nolog,\
+    t:none,\
+    t:normalizePath,\
     ctl:ruleEngine=Off"
 
 # ---------------------------------------------------------------------------
@@ -339,11 +359,13 @@ SecRule REQUEST_URI "@rx ^/grafana(/|$)" \
 # UWAGA NA `.` W REGEXPIE: kropka w `\.well-known` MUSI byc escapowana. Bez
 # tego wzorzec `^/(o|.well-known)/` lapie takze `/Xwell-known/` — i, co
 # grozniejsze, kazdy prefiks jednoznakowy, bo `.` to dowolny znak.
-SecRule REQUEST_URI "@rx ^/(o|\.well-known)/" \
+SecRule REQUEST_FILENAME "@rx ^/(o|\.well-known)/" \
     "id:10007,\
     phase:1,\
     pass,\
     nolog,\
+    t:none,\
+    t:normalizePath,\
     ctl:ruleRemoveById=931100,\
     ctl:ruleRemoveById=934110"
 
@@ -501,6 +523,7 @@ SecRule REQUEST_FILENAME "@rx ^/admin/[^/]+/[^/]+/" \
     pass,\
     nolog,\
     t:none,\
+    t:normalizePath,\
     ctl:ruleEngine=DetectionOnly"
 
 # ---------------------------------------------------------------------------
@@ -917,6 +940,7 @@ SecRule REQUEST_FILENAME "@rx ^/(?:pbn_export_queue|pbn_import|importer_publikac
     pass,\
     nolog,\
     t:none,\
+    t:normalizePath,\
     ctl:ruleRemoveById=950150"
 
 # ---------------------------------------------------------------------------

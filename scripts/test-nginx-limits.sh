@@ -6,7 +6,7 @@
 # shellcheck disable=SC2016,SC2015
 # Test GLOBALNEGO limitu ruchu do appservera (25-render-bpp-limits.sh).
 #
-# Stawia obraz produkcyjny (owasp/modsecurity-crs:nginx, nginx jako uid 101)
+# Stawia obraz produkcyjny (owasp/modsecurity-crs, tag z compose, nginx jako uid 101)
 # z PRAWDZIWA konfiguracja z defaults/webserver/ przed atrapa appservera
 # i sprawdza zachowanie, nie tekst konfiguracji:
 #
@@ -35,7 +35,9 @@ BACK="bpp-limits-test-appserver-$PRZEBIEG"
 FRONT="bpp-limits-test-webserver-$PRZEBIEG"
 VOL="bpp-limits-test-log-$PRZEBIEG"
 HOST_NAME="limits-test.example.org"
-IMAGE="owasp/modsecurity-crs:nginx"
+# Ten sam tag CRS co produkcja (z compose); LIMITS_TEST_IMAGE nadpisuje.
+IMAGE="${LIMITS_TEST_IMAGE:-$(sed -n 's/^ *image: *\(owasp\/modsecurity-crs:[^ ]*\).*/\1/p' "$REPO_DIR/docker-compose.infrastructure.yml" | head -1)}"
+[ -n "$IMAGE" ] || { echo "BLAD: brak obrazu owasp/modsecurity-crs w docker-compose.infrastructure.yml" >&2; exit 1; }
 CURL_IMAGE="curlimages/curl:8.11.1"
 TMP="$(mktemp -d)"
 
@@ -64,6 +66,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
     -keyout "$TMP/ssl/key.pem" -out "$TMP/ssl/cert.pem" \
     -subj "/CN=$HOST_NAME" >/dev/null 2>&1
 echo "statyczny" > "$TMP/static/plik.txt"
+# /media/: dokumenty aktywne (HTML, SVG) maja dostac CSP sandbox, PDF nie
+printf '<script>alert(1)</script>\n' > "$TMP/media/x.html"
+printf '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>\n' > "$TMP/media/x.svg"
+printf '%%PDF-1.4\n' > "$TMP/media/x.pdf"
 echo "<urlset/>" > "$TMP/static/sitemap-jednostka-1.xml"
 echo "gz" > "$TMP/static/sitemap-jednostka-1.xml.gz"
 # uid 101 musi przejsc przez katalogi i przeczytac klucz (patrz test-waf.sh)
@@ -84,6 +90,16 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def do_POST(self):
+        # Cialo czytamy w calosci (nginx buforuje zadanie i podaje
+        # Content-Length takze przy chunked od klienta) i odpowiadamy 200.
+        zostalo = int(self.headers.get("Content-Length") or 0)
+        while zostalo > 0:
+            kawalek = self.rfile.read(min(zostalo, 1 << 16))
+            if not kawalek:
+                break
+            zostalo -= len(kawalek)
+        self.do_GET()
     def log_message(self, *a):
         pass
 ThreadingHTTPServer(("0.0.0.0", 8000), H).serve_forever()
@@ -176,6 +192,21 @@ if start_webserver; then
     grep -q "limit_req zone=bpp_global burst=200 nodelay;" <<<"$G" && ok "burst 200" || zle "brak burst=200"
     grep -q "limit_conn bpp_global_conn 60;" <<<"$G" && ok "rownoleglosc 60" || zle "brak limit_conn 60"
     grep -q "limit_conn_status 429;" <<<"$G" && ok "limit_conn_status 429" || zle "brak limit_conn_status 429"
+    B="$(docker exec "$FRONT" cat /etc/nginx/conf.d/bpp-body-default.inc /etc/nginx/conf.d/bpp-body-duze.inc /etc/nginx/conf.d/bpp-body-zgloszenia.inc)"
+    grep -q "client_max_body_size 25m;" <<<"$B" && grep -q "client_max_body_size 120m;" <<<"$B" \
+        && grep -q "client_max_body_size 70m;" <<<"$B" \
+        && ok "rozmiar ciala: 25 MB domyslnie, 120 MB upload, 70 MB zgloszenia (50+20)" \
+        || zle "rozmiar ciala, domyslne:\n$B"
+    if docker exec "$FRONT" test -e /etc/nginx/conf.d/05-bpp-real-ip.conf; then
+        zle "05-bpp-real-ip.conf powstal mimo pustego BPP_NGINX_REAL_IP_FROM"
+    else
+        ok "bez BPP_NGINX_REAL_IP_FROM brak konfiguracji real IP"
+    fi
+    if docker exec "$FRONT" grep -qE '^[[:space:]]*client_max_body_size' /etc/nginx/conf.d/vhost-"$HOST_NAME".conf; then
+        zle "vhost nadal ma wlasne client_max_body_size (dawne 120M dla calego serwisu)"
+    else
+        ok "vhost bez client_max_body_size (limity per sciezka)"
+    fi
 else
     zle "nginx nie wstal na wartosciach domyslnych"
 fi
@@ -251,6 +282,21 @@ if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=2 -e BPP_
     [ "$(policz 429 <<<"$WS")" -eq 0 ] \
         && ok "5 naraz z Upgrade: websocket — zaden nie odrzucony ($WS)" \
         || zle "WebSockety licza sie do limitu: $WS"
+    # Wielkosc liter bez znaczenia (RFC 6455: token niewrazliwy na wielkosc).
+    WS="$(klient a 'for i in 1 2 3 4 5; do curl $K --http1.1 -H "Upgrade: WebSocket" -H "Connection: Upgrade" "$U/wolno" & done; wait' | tr '\n' ' ')"
+    [ "$(policz 429 <<<"$WS")" -eq 0 ] \
+        && ok "Upgrade: WebSocket (inna wielkosc liter) tez poza limitem ($WS)" \
+        || zle "Upgrade: WebSocket liczony do limitu: $WS"
+    # Dawniej `~.` zwalnial KAZDY naglowek Upgrade — wystarczylo go dopisac
+    # do zwyklego GET-a, zeby ominac limit rownoleglosci.
+    OB="$(klient a 'for i in 1 2 3 4 5; do curl $K --http1.1 -H "Upgrade: h2c" -H "Connection: Upgrade" "$U/wolno" & done; wait' | tr '\n' ' ')"
+    [ "$(policz 429 <<<"$OB")" -eq 3 ] \
+        && ok "Upgrade: h2c NIE omija limitu: 3x429 ($OB)" \
+        || zle "naglowek Upgrade innym niz websocket omija limit: $OB"
+    OB="$(klient a 'for i in 1 2 3 4 5; do curl $K --http1.1 -H "Upgrade: websocketx" "$U/wolno" & done; wait' | tr '\n' ' ')"
+    [ "$(policz 429 <<<"$OB")" -eq 3 ] \
+        && ok "Upgrade: websocketx (dopasowanie calego tokenu) NIE omija limitu ($OB)" \
+        || zle "Upgrade: websocketx omija limit: $OB"
 else
     zle "nginx nie wstal (test rownoleglosci)"
 fi
@@ -311,6 +357,70 @@ if start_webserver -e BPP_NGINX_GLOBAL_RATE=6 -e BPP_NGINX_GLOBAL_BURST=6 -e BPP
         || zle "job dostal $(grep -c '^429$' "$TMP/a7.txt") x 429"
 else
     zle "nginx nie wstal (test 7)"
+fi
+
+echo "== 8. rozmiar ciala zadania per sciezka =="
+# Male limity, zeby nie pchac setek MB: domyslnie 2 MB, upload 5 MB,
+# zgloszenia 3 MB. multipart (-F), bo tak wysyla BPP — i bo ModSecurity
+# liczy cialo nie-multipart do MODSEC_REQ_BODY_NOFILES_LIMIT (4 MB).
+# Chunked sprawdzamy osobno: przy nim nginx nie zna rozmiaru z gory i limit
+# liczy sie przy czytaniu ciala (a try_files przenosi zadanie do
+# @proxy_to_app) — gdyby czytal z limitem @proxy_to_app, upload w /admin/
+# dostalby 413 mimo wiekszego limitu.
+if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_NGINX_IP_RATE=0 \
+    -e BPP_NGINX_MAX_BODY_MB=2 -e BPP_NGINX_MAX_BODY_DUZE_MB=5 -e BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB=3 \
+    -e MODSEC_REQ_BODY_LIMIT=132120576 -e MODSEC_REQ_BODY_NOFILES_LIMIT=4194304; then
+    # sciezka:MB:chunked:oczekiwany
+    PRZYPADKI8="/x:1:n:200 /x:3:n:413 /x:3:t:413 /admin/x/:4:n:200 /admin/x/:4:t:200 /admin/x/:6:n:413
+/zglos_publikacje/x/:2:n:200 /zglos_publikacje/x/:4:n:413 /zglos_publikacje/x/:4:t:413
+/importer_publikacji/x/:4:n:200 /api/v1/redakcja/x/:4:n:200 /api/v1/inne/:4:n:413 /mcp/:4:n:200"
+    for p in $PRZYPADKI8; do
+        IFS=: read -r sciezka mb chunk oczek <<<"$p"
+        naglowek=""
+        [ "$chunk" = t ] && naglowek='-H Transfer-Encoding:chunked'
+        kod="$(klient a "head -c $((mb * 1048576)) /dev/zero > /tmp/f; curl \$K $naglowek -F f=@/tmp/f \"\$U$sciezka\"" | tr -d '\n')"
+        opis="POST ${mb} MB $( [ "$chunk" = t ] && echo chunked) na $sciezka"
+        [ "$kod" = "$oczek" ] && ok "$opis: $kod" || zle "$opis: $kod (oczekiwane $oczek)"
+    done
+else
+    zle "nginx nie wstal (rozmiar ciala)"
+fi
+if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_NGINX_IP_RATE=0 \
+    -e ZGLOS_MAX_LACZNY_ROZMIAR_MB=7 -e BPP_NGINX_MAX_BODY_MB=0 \
+    -e BPP_NGINX_REAL_IP_FROM="10.0.0.0/8, smiec!"; then
+    B="$(docker exec "$FRONT" cat /etc/nginx/conf.d/bpp-body-zgloszenia.inc /etc/nginx/conf.d/bpp-body-default.inc)"
+    grep -q "client_max_body_size 27m;" <<<"$B" && ok "zgloszenia z ZGLOS_MAX_LACZNY_ROZMIAR_MB (7+20=27)" \
+        || zle "zgloszenia nie wziely limitu BPP:\n$B"
+    grep -q "client_max_body_size 0m;" <<<"$B" && ok "BPP_NGINX_MAX_BODY_MB=0 = bez limitu" \
+        || zle "0 nie wylaczylo limitu:\n$B"
+    R="$(docker exec "$FRONT" cat /etc/nginx/conf.d/05-bpp-real-ip.conf 2>&1)"
+    grep -q "set_real_ip_from 10.0.0.0/8;" <<<"$R" && ! grep -q smiec <<<"$R" \
+        && ok "real IP: poprawny wpis przyjety, smiec pominiety (nginx wstal)" \
+        || zle "real IP:\n$R"
+else
+    zle "nginx nie wstal (ZGLOS_MAX_LACZNY_ROZMIAR_MB / real IP ze smieciem)"
+fi
+
+echo "== 9. /media/: CSP sandbox dla HTML/SVG, PDF bez =="
+if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_NGINX_IP_RATE=0; then
+    for plik in x.html x.svg; do
+        H="$(klient b "curl -sk -D - -o /dev/null \$U/media/$plik" | tr -d '\r')"
+        if grep -qi '^content-security-policy: sandbox$' <<<"$H" && grep -qi '^strict-transport-security:' <<<"$H" \
+            && grep -qi '^x-content-type-options: nosniff' <<<"$H"; then
+            ok "/media/$plik: CSP sandbox + HSTS + nosniff"
+        else
+            zle "/media/$plik: $H"
+        fi
+    done
+    H="$(klient b 'curl -sk -D - -o /dev/null $U/media/x.pdf' | tr -d '\r')"
+    if ! grep -qi '^content-security-policy:' <<<"$H" && grep -qi '^strict-transport-security:' <<<"$H" \
+        && grep -q ' 200' <<<"$H"; then
+        ok "/media/x.pdf: bez CSP (podglad PDF w Chrome), HSTS zostaje"
+    else
+        zle "/media/x.pdf: $H"
+    fi
+else
+    zle "nginx nie wstal (media)"
 fi
 
 echo

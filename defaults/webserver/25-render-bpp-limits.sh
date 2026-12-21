@@ -33,7 +33,8 @@
 # wolniej (back-pressure), wiec przestaje zjadac pule globalna. Szpila
 # (otwarcie strony = kilkanascie XHR) miesci sie w IP_BURST i idzie od reki.
 #
-# Zmienne (z $BPP_CONFIGS_DIR/.env przez env_file webservera):
+# Zmienne (z $BPP_CONFIGS_DIR/.env przez liste `environment:` webservera
+# w docker-compose.infrastructure.yml — nowa zmienna musi tam trafic):
 #   BPP_NGINX_GLOBAL_RATE   zadan/s do appservera, lacznie ze wszystkich IP (20)
 #   BPP_NGINX_GLOBAL_BURST  zapas na szpile ponad RATE, obslugiwany od reki (200)
 #   BPP_NGINX_GLOBAL_CONN   zadan do appservera obslugiwanych naraz (60)
@@ -42,6 +43,23 @@
 #   BPP_NGINX_IP_QUEUE      ile kolejnych CZEKA, zamiast dostac 429 (100);
 #                           0 = bez kolejki (nadmiar ponad IP_BURST -> 429)
 # Pusta/brak = domyslna, 0 = dany limit wylaczony.
+#
+# ROZMIAR CIALA ZADANIA (client_max_body_size), w MB — trzy pliki .inc:
+#   bpp-body-default.inc     (kontekst server, caly serwis)
+#   bpp-body-duze.inc        (locationy z uploadem: admin, importy, redakcja API)
+#   bpp-body-zgloszenia.inc  (formularz zgloszen publikacji — anonimowy)
+#   BPP_NGINX_MAX_BODY_MB             domyslnie dla calego serwisu (25)
+#   BPP_NGINX_MAX_BODY_DUZE_MB        sciezki z duzymi plikami (120)
+#   BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB  formularz zgloszen; pusta = limit BPP
+#                                     ZGLOS_MAX_LACZNY_ROZMIAR_MB (50) + 20
+#   0 = bez limitu nginksa (nie zalecane; dawniej 120 MB wszedzie).
+#
+# REAL IP (opcjonalnie): BPP_NGINX_REAL_IP_FROM — lista adresow/podsieci
+# (przecinki lub spacje) zaufanych proxy PRZED webserverem (load balancer
+# uczelni). Pusta = nginx widzi adres polaczenia, jak dawniej. Ustawiona =
+# 05-bpp-real-ip.conf z set_real_ip_from + X-Forwarded-For. Limity per IP
+# i logi licza wtedy prawdziwego klienta. NIE wpisuj tu podsieci Dockera
+# "na wszelki wypadek" — kazdy kontener w niej moglby podac dowolny adres.
 # ============================================================================
 
 set -eu
@@ -50,6 +68,10 @@ ME="25-render-bpp-limits.sh"
 OUT_DIR="${BPP_LIMITS_OUT_DIR:-/etc/nginx/conf.d}"   # zmienna: tylko testy
 HTTP_CONF="$OUT_DIR/05-bpp-global-limits.conf"
 LOC_INC="$OUT_DIR/bpp-global-limits.inc"
+REAL_IP_CONF="$OUT_DIR/05-bpp-real-ip.conf"
+BODY_DEFAULT_INC="$OUT_DIR/bpp-body-default.inc"
+BODY_DUZE_INC="$OUT_DIR/bpp-body-duze.inc"
+BODY_ZGLOSZENIA_INC="$OUT_DIR/bpp-body-zgloszenia.inc"
 
 log() {
     echo "$ME: $*"
@@ -123,10 +145,13 @@ IP_QUEUE=$(liczba_lub_domyslna BPP_NGINX_IP_QUEUE 100)
         # WebSockety (/asgi/notifications/) wisza godzinami — liczone zjadalyby
         # limit samym faktem, ze redaktorzy maja otwarte karty. Pusty klucz =
         # zadanie nie jest liczone (tak dziala limit_conn).
+        # TYLKO `Upgrade: websocket` (bez wzgledu na wielkosc liter). Dawniej
+        # `~.` zwalnial KAZDY niepusty naglowek Upgrade — scraper dopisujacy
+        # `Upgrade: x` do zwyklych GET-ow omijal limit rownoleglosci.
         # shellcheck disable=SC2016  # $http_upgrade to zmienna NGINKSA, nie sh
         echo 'map $http_upgrade $bpp_global_conn_key {'
-        echo '    default "bpp";'
-        echo '    ~.      "";'
+        echo '    default         "bpp";'
+        echo '    ~*^websocket$   "";'
         echo '}'
         # shellcheck disable=SC2016  # jw.
         echo 'limit_conn_zone $bpp_global_conn_key zone=bpp_global_conn:1m;'
@@ -159,6 +184,64 @@ IP_QUEUE=$(liczba_lub_domyslna BPP_NGINX_IP_QUEUE 100)
         echo "# BPP_NGINX_GLOBAL_CONN=0 — globalny limit rownoleglosci wylaczony"
     fi
 } > "$LOC_INC"
+
+# --- rozmiar ciala zadania -------------------------------------------------
+BODY_MB=$(liczba_lub_domyslna BPP_NGINX_MAX_BODY_MB 25)
+BODY_DUZE_MB=$(liczba_lub_domyslna BPP_NGINX_MAX_BODY_DUZE_MB 120)
+# Zgloszenia: limit BPP + zapas na reszte formularza i narzut multipart.
+ZGLOS_BPP_MB=$(liczba_lub_domyslna ZGLOS_MAX_LACZNY_ROZMIAR_MB 50)
+BODY_ZGLOSZENIA_MB=$(liczba_lub_domyslna BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB $((ZGLOS_BPP_MB + 20)))
+
+# rozmiar_body PLIK MB OPIS — pisze jeden plik .inc z client_max_body_size
+rozmiar_body() {
+    {
+        echo "# Wygenerowane przez $ME — NIE EDYTOWAC, zmieniaj BPP_NGINX_MAX_BODY_* w .env."
+        # 0 w nginksie = bez limitu — dokladnie znaczenie "0 = wylaczone"
+        echo "client_max_body_size ${2}m;"
+    } > "$1"
+    if [ "$2" -gt 0 ]; then
+        log "rozmiar ciala zadania ($3): ${2} MB"
+    else
+        log "rozmiar ciala zadania ($3): bez limitu"
+    fi
+}
+rozmiar_body "$BODY_DEFAULT_INC" "$BODY_MB" "domyslnie"
+rozmiar_body "$BODY_DUZE_INC" "$BODY_DUZE_MB" "upload w adminie/importach"
+rozmiar_body "$BODY_ZGLOSZENIA_INC" "$BODY_ZGLOSZENIA_MB" "formularz zgloszen"
+
+# --- real IP za zaufanym proxy ---------------------------------------------
+# Kazdy element: IPv4/IPv6 z opcjonalna maska. Smiec -> ostrzezenie i pominiecie
+# (zly wpis nie moze polozyc nginksa [emerg]em). Pusta lista = brak pliku,
+# czyli zachowanie sprzed tej zmiennej.
+_real_ip_lista=$(printf '%s' "${BPP_NGINX_REAL_IP_FROM:-}" | tr ',;' '  ' | tr -s '[:space:]' ' ')
+_real_ip_wpisy=""
+for _adres in $_real_ip_lista; do
+    case "$_adres" in
+        *[!0-9a-fA-F.:/]*|"")
+            log "OSTRZEZENIE: BPP_NGINX_REAL_IP_FROM: '$_adres' nie wyglada na adres/podsiec — pomijam" >&2
+            ;;
+        *)
+            _real_ip_wpisy="$_real_ip_wpisy $_adres"
+            ;;
+    esac
+done
+if [ -n "$_real_ip_wpisy" ]; then
+    {
+        echo "# Wygenerowane przez $ME — NIE EDYTOWAC, zmieniaj BPP_NGINX_REAL_IP_FROM w .env."
+        for _adres in $_real_ip_wpisy; do
+            echo "set_real_ip_from $_adres;"
+        done
+        echo "real_ip_header X-Forwarded-For;"
+        # recursive: przy lancuchu zaufanych proxy bierz pierwszy adres SPOZA
+        # listy, a nie ostatni wpis naglowka.
+        echo "real_ip_recursive on;"
+    } > "$REAL_IP_CONF"
+    log "real IP z X-Forwarded-For od:$_real_ip_wpisy"
+else
+    # Plik z poprzedniego startu (kontener zrestartowany po wyczyszczeniu
+    # zmiennej) nie moze dalej ufac naglowkowi.
+    rm -f "$REAL_IP_CONF"
+fi
 
 if [ "$RATE" -gt 0 ]; then
     OPIS_RATE="${RATE} r/s (burst ${BURST})"

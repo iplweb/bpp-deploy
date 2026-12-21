@@ -48,7 +48,7 @@ services:
   #
   # Ten sam obraz co webserver — zero dodatkowego pobierania (warstwy wspoldzielone).
   webserver-init:
-    image: owasp/modsecurity-crs:nginx
+    image: owasp/modsecurity-crs:4.31.0-nginx-202612200312
     user: "0:0"
     # Jednorazowy: ma sie wykonac i skonczyc. `restart: unless-stopped` (jak reszta
     # serwisow w tym pliku) zapetlilby go w nieskonczonosc.
@@ -110,11 +110,66 @@ services:
     # ModSecurity + reguly Core Rule Set. Zawiera --with-http_v3_module,
     # wiec HTTP/3 ponizej dziala jak dotad. Szczegoly i uzasadnienie:
     # docs/architektura/waf.md
-    image: owasp/modsecurity-crs:nginx
+    #
+    # TAG PRZYPIETY do wersji (dawniej plywajace `:nginx`). Przy plywajacym
+    # tagu kazdy host mial taki CRS, jaki akurat pobral przy swoim `make pull`,
+    # a `make test-waf` sprawdzal co innego niz produkcja. Ten sam tag MUSI
+    # stac w webserver-init (wspolne warstwy) — test-waf.sh i
+    # test-nginx-limits.sh czytaja go z tego pliku. Aktualizacja CRS = zmiana
+    # tagu w obu miejscach + zielony `make test-waf`.
+    image: owasp/modsecurity-crs:4.31.0-nginx-202612200312
     restart: unless-stopped
     logging: *default-logging
-    env_file: ${BPP_CONFIGS_DIR}/.env
+    # BEZ `env_file: .env`. Webserver parsuje ruch z internetu, a .env niesie
+    # SECRET_KEY, haslo bazy i klucz szyfrowania pol — nic z tego nginksowi
+    # niepotrzebne. Dostaje wylacznie zmienne wymienione nizej. Pozycja bez
+    # wartosci (`NAZWA:`) jest przepisywana z .env tylko wtedy, gdy tam jest;
+    # brak w .env = zmienna nieustawiona w kontenerze, czyli dziala domyslna
+    # obrazu albo skryptu (dokladnie jak przy env_file).
+    #
+    # NOWA ZMIENNA czytana przez skrypty startowe webservera
+    # (defaults/webserver/*.sh) albo przez szablony obrazu CRS MUSI trafic na
+    # te liste — inaczej po cichu dziala domyslna. Pilnuje tego
+    # test_webserver_env_explicit w tests/test_makefile.sh.
     environment:
+      # 30-render-bpp-vhosts.sh: nazwy hostow i tryb certyfikatow
+      DJANGO_BPP_HOSTNAMES:
+      DJANGO_BPP_HOSTNAME:
+      DJANGO_BPP_SSL_MODE:
+      # 25-render-bpp-limits.sh: limity ruchu, rozmiar ciala zadania, real IP
+      BPP_NGINX_GLOBAL_RATE:
+      BPP_NGINX_GLOBAL_BURST:
+      BPP_NGINX_GLOBAL_CONN:
+      BPP_NGINX_IP_RATE:
+      BPP_NGINX_IP_BURST:
+      BPP_NGINX_IP_QUEUE:
+      BPP_BUDGET_NGINX_CONN:
+      BPP_NGINX_MAX_BODY_MB:
+      BPP_NGINX_MAX_BODY_DUZE_MB:
+      BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB:
+      ZGLOS_MAX_LACZNY_ROZMIAR_MB:
+      BPP_NGINX_REAL_IP_FROM:
+      # Zmienne obrazu CRS, ktore operator mogl ustawic w .env (do tej pory
+      # trafialy przez env_file). Nie ma ich w `environment` z wartoscia,
+      # bo domyslne daje obraz.
+      CLIENT_BODY_TIMEOUT:
+      KEEPALIVE_TIMEOUT:
+      WORKER_CONNECTIONS:
+      NGINX_WORKER_PROCESSES:
+      ANOMALY_INBOUND:
+      ANOMALY_OUTBOUND:
+      DETECTION_PARANOIA:
+      MODSEC_AUDIT_ENGINE:
+      MODSEC_AUDIT_LOG_FORMAT:
+      MODSEC_REQ_BODY_ACCESS:
+      MODSEC_RESP_BODY_ACCESS:
+      MODSEC_RESP_BODY_LIMIT:
+      MODSEC_RESP_BODY_MIMETYPE:
+      MODSEC_ARGUMENTS_LIMIT:
+      MODSEC_PCRE_MATCH_LIMIT:
+      MODSEC_PCRE_MATCH_LIMIT_RECURSION:
+      MODSEC_DEBUG_LOG:
+      MODSEC_DEBUG_LOGLEVEL:
       # ── ModSecurity / CRS ───────────────────────────────────────────────
       # BLOKUJE. Zadanie z rozpoznanym atakiem dostaje 403 od ModSecurity,
       # ktore _bpp-locations.conf zamienia na 444 (zerwane polaczenie bez
@@ -131,8 +186,8 @@ services:
       # (listen 443 quic + Alt-Svc), wiec deklarujemy to wprost — lepsze niz
       # wylaczanie reguly, bo polityka wersji zostaje egzekwowana.
       #
-      # WYKRYTE 2026-08-05: obraz `owasp/modsecurity-crs:nginx` to tag PLYWAJACY;
-      # przebudowa z tego dnia zaczela egzekwowac 920430 i `make test-waf` zlapal
+      # WYKRYTE 2026-08-05: obraz `owasp/modsecurity-crs:nginx` byl wtedy tagiem
+      # PLYWAJACYM (dzis przypiety, patrz `image:` wyzej); przebudowa z tego dnia zaczela egzekwowac 920430 i `make test-waf` zlapal
       # blokade legalnego GET / po h3. Bez tego przy najblizszym `make up`
       # przegladarki przelaczone na h3 (Alt-Svc trzyma je tam dobe) traca dostep.
       ALLOWED_HTTP_VERSIONS: "${ALLOWED_HTTP_VERSIONS:-HTTP/1.0 HTTP/1.1 HTTP/2 HTTP/2.0 HTTP/3 HTTP/3.0}"
@@ -211,6 +266,16 @@ services:
     depends_on:
       webserver-init:
         condition: service_completed_successfully
+    # SIECI (szczegoly: docs/architektura/sieci.md):
+    #   default — appserver i authserver (jedyne backendy BPP za nginksem),
+    #   panele  — Grafana, Dozzle, Flower, Netdata (proxy za auth_request).
+    # Webserver NIE jest w sieci `dane` — nie widzi Redisa ani bazy.
+    # Staly adres w `panele` jest potrzebny Grafanie: GF_AUTH_PROXY_WHITELIST
+    # przyjmuje naglowek X-WEBAUTH-USER wylacznie z tego IP.
+    networks:
+      default:
+      panele:
+        ipv4_address: ${BPP_SIEC_PANELE:-10.213.250}.10
     ports:
       - 80:80
       - 443:443
@@ -258,7 +323,8 @@ services:
       - ./defaults/webserver/_bpp-locations.conf:/etc/nginx/bpp-templates/_bpp-locations.conf:ro
       - ./defaults/webserver/vhost.conf.template:/etc/nginx/bpp-templates/vhost.conf.template:ro
       - ./defaults/webserver/30-render-bpp-vhosts.sh:/docker-entrypoint.d/30-render-bpp-vhosts.sh:ro
-      # Globalny limit ruchu do appservera (BPP_NGINX_GLOBAL_* z .env przez env_file).
+      # Globalny limit ruchu do appservera, limity ciala zadania i real IP
+      # (BPP_NGINX_* z .env — przez liste `environment:` wyzej, nie env_file).
       - ./defaults/webserver/25-render-bpp-limits.sh:/docker-entrypoint.d/25-render-bpp-limits.sh:ro
       # NGINX2Root guard: na nginx < 1.30.7 (lokalny obraz sprzed `make pull`)
       # wylacza h2/h3 w wyrenderowanej konfiguracji. Na zalatanym nic nie robi.
@@ -304,14 +370,49 @@ services:
     # do wlasnego limitu, zamiast czekac az Docker zabije caly kontener.
     # Wewnetrzny limit musi byc mniejszy niz zewnetrzny, zeby eviction
     # mial szanse zadzialac przed hard-OOM-kill-em.
+    #
+    # HASLO (opt-in): DJANGO_BPP_REDIS_PASSWORD w .env. Puste/brak = Redis bez
+    # hasla, dokladnie jak dawniej. Ustawiac DOPIERO po aktualizacji BPP do
+    # wersji, ktora te zmienna czyta — starszy obraz laczylby sie bez hasla
+    # i caly stack lezalby na NOAUTH. Procedura: docs/architektura/sieci.md.
+    #
+    # Haslo idzie do redis-servera przez STDIN (`redis-server -` czyta z niego
+    # konfiguracje), a NIE przez `--requirepass` w argv: linia polecen procesu
+    # w kontenerze jest widoczna w `ps` na hoscie dla kazdego uzytkownika
+    # (ta sama zasada co haslo bazy — CLAUDE.md, "DB password never in host
+    # argv"). Wartosc siedzi w srodowisku kontenera jako REDISCLI_AUTH —
+    # tej nazwy redis-cli uzywa sam z siebie, wiec healthcheck i reczne
+    # `docker compose exec redis redis-cli` dzialaja bez podawania hasla.
+    #
+    # `exec docker-entrypoint.sh redis-server ...` — przez entrypoint obrazu,
+    # zeby zostal zachowany zrzut uprawnien do uzytkownika `redis` (entrypoint
+    # robi go tylko, gdy pierwszy argument to `redis-server`). `exec`, zeby
+    # PID 1 byl redisem i dostal SIGTERM przy `docker stop` (zapis na dysk).
+    # `$$` = dolar dla shella w kontenerze (CLAUDE.md: `$$` w kazdym inline shellu).
+    environment:
+      REDISCLI_AUTH: "${DJANGO_BPP_REDIS_PASSWORD:-}"
+      REDIS_MAXMEMORY: "${REDIS_MAXMEMORY:-200mb}"
     command:
-      - redis-server
-      - --maxmemory
-      - ${REDIS_MAXMEMORY:-200mb}
-      - --maxmemory-policy
-      - allkeys-lru
+      - sh
+      - -c
+      - |
+        if [ -n "$${REDISCLI_AUTH:-}" ]; then
+          exec docker-entrypoint.sh redis-server - --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy allkeys-lru <<KONFIG
+        requirepass "$$REDISCLI_AUTH"
+        KONFIG
+        fi
+        exec docker-entrypoint.sh redis-server --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy allkeys-lru
+    # Redis tylko w sieci `dane` (wewnetrznej): widza go appserver,
+    # authserver, workery, celerybeat, denorm-queue i Flower — nie webserver,
+    # nie GROBID/html2docx.
+    networks:
+      - dane
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # Z haslem redis-cli bierze je z REDISCLI_AUTH (srodowisko kontenera).
+      # Puste REDISCLI_AUTH redis-cli i tak wysyla jako AUTH "" (szum "AUTH
+      # failed" w kazdej sondzie), stad `unset`. `grep PONG`, bo redis-cli
+      # konczy sie kodem 0 takze na odpowiedz NOAUTH (zle haslo).
+      test: ["CMD-SHELL", "[ -n \"$${REDISCLI_AUTH:-}\" ] || unset REDISCLI_AUTH; redis-cli ping | grep -q PONG"]
       start_period: 3s
       interval: 5s
       timeout: 3s
@@ -323,6 +424,34 @@ services:
         limits:
           memory: ${REDIS_MEM_LIMIT:-1g}
           cpus: "${REDIS_CPU_LIMIT:-0.5}"
+
+networks:
+  # Sieci projektu. Mapa "kto z kim": docs/architektura/sieci.md.
+  #
+  # `dane` — Redis i baza oraz ich klienci. `internal`: bez wyjscia do
+  # internetu (Redis i lokalny PostgreSQL go nie potrzebuja; klienci, ktorzy
+  # potrzebuja — appserver, workery — sa jeszcze w `default`). Baza zewnetrzna
+  # nie jest w tej sieci: klienci lacza sie z nia przez `default`.
+  dane:
+    internal: true
+  # `panele` — Grafana, Loki, Alloy, Dozzle, Flower, Netdata + webserver.
+  # NIE `internal`: Netdata wysyla alarmy (ntfy), Grafana moze miec
+  # skonfigurowane w UI kanaly powiadomien, a przy bazie zewnetrznej Grafana
+  # i Netdata lacza sie z nia wlasnie stad.
+  #
+  # Jawna podsiec, bo webserver ma w niej STALY adres (.10) — to jego IP
+  # Grafana wpuszcza z naglowkiem X-WEBAUTH-USER (GF_AUTH_PROXY_WHITELIST).
+  # Adresy dynamiczne innych kontenerow biora sie wylacznie z polowki .128/25,
+  # wiec nikt nie zajmie .10 przed webserverem. Podsiec /24 zmieniasz jedna
+  # zmienna (trzy pierwsze oktety), gdy koliduje z siecia na hoscie albo
+  # z siecia uczelni, z ktora kontenery musza sie laczyc:
+  #   BPP_SIEC_PANELE=10.213.250   (domyslnie; poza pulami Dockera 172.17-31.x
+  #                                 i 192.168.x)
+  panele:
+    ipam:
+      config:
+        - subnet: ${BPP_SIEC_PANELE:-10.213.250}.0/24
+          ip_range: ${BPP_SIEC_PANELE:-10.213.250}.128/25
 
 volumes:
   redis:

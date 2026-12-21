@@ -20,6 +20,9 @@ services:
       DOZZLE_AUTH_HEADER_EMAIL: X-WEBAUTH-EMAIL
       DOZZLE_AUTH_HEADER_NAME: X-WEBAUTH-NAME
       # DOZZLE_ENABLE_SHELL: true
+    # Tylko siec `panele` (docs/architektura/sieci.md).
+    networks:
+      - panele
     deploy:
       resources:
         limits:
@@ -65,6 +68,9 @@ services:
       -validation.discover-log-levels=false
       -querier.split-queries-by-interval=24h
       -querier.split-instant-metric-queries-by-interval=24h
+    # Tylko siec `panele` (docs/architektura/sieci.md).
+    networks:
+      - panele
     volumes:
       - loki_data:/loki
       # Bind-mount tylko samego pliku config (nie calego /etc/loki) - w obrazie
@@ -90,7 +96,31 @@ services:
       - GF_AUTH_PROXY_AUTO_SIGN_UP=true
       - GF_AUTH_PROXY_HEADERS=Email:X-WEBAUTH-EMAIL Name:X-WEBAUTH-NAME
       - GF_USERS_AUTO_ASSIGN_ORG_ROLE=Admin
+      # Naglowek X-WEBAUTH-USER przyjmowany WYLACZNIE od webservera (jego staly
+      # adres w sieci `panele`, docker-compose.infrastructure.yml). Bez tego
+      # kazdy kontener majacy droge do Grafany mogl wyslac
+      # `X-WEBAUTH-USER: admin` i zostac adminem (auto sign-up + rola Admin).
+      # Zadanie z naglowkiem spoza listy Grafana odrzuca.
+      - GF_AUTH_PROXY_WHITELIST=${BPP_SIEC_PANELE:-10.213.250}.10
+      # Logowanie haslem wylaczone: jedyna droga do Grafany to nginx +
+      # auth_request (sesja superusera BPP). Wbudowane konto `admin` ma haslo
+      # domyslne obrazu (nikt go nigdy nie zmienia, bo formularza logowania
+      # nikt nie widzi) — z wlaczonym Basic Auth kazdy kontener w tej samej
+      # sieci wchodzil przez `curl -u admin:admin` i omijal whitelist powyzej.
+      - GF_AUTH_BASIC_ENABLED=false
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+      # Haslo roli bpp_monitor dla zrodla PostgreSQL. Plik datasources.yaml ma
+      # w tym miejscu `${DJANGO_BPP_PG_MONITOR_PASSWORD}`, a Grafana podstawia
+      # je ze swojego srodowiska przy provisioningu — dzieki temu haslo nie
+      # lezy na dysku w pliku czytelnym dla innych uzytkownikow hosta (Grafana
+      # chodzi jako uid 472, wiec pliku 0600 operatora i tak by nie przeczytala).
+      - DJANGO_BPP_PG_MONITOR_PASSWORD=${DJANGO_BPP_PG_MONITOR_PASSWORD:-}
       - GF_LOG_LEVEL=error # śmieci logami okrutnie
+    # panele: webserver (proxy) i Loki; dane: lokalna baza (zrodlo
+    # PostgreSQL). Baza zewnetrzna — przez `panele`, ktora ma wyjscie na zewnatrz.
+    networks:
+      - panele
+      - dane
     volumes:
       - grafana_data:/var/lib/grafana
       - ${BPP_CONFIGS_DIR}/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -115,6 +145,9 @@ services:
     command: >
       run /etc/alloy/config.alloy
       --server.http.listen-addr=0.0.0.0:12345
+    # Tylko siec `panele` (docs/architektura/sieci.md).
+    networks:
+      - panele
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ${BPP_CONFIGS_DIR}/alloy:/etc/alloy:ro
@@ -148,6 +181,12 @@ services:
       # Wylacz klienta Cloud calkowicie - bez tego dashboard pokazuje
       # dialog "please connect your agent" przy pierwszym wejsciu.
       - NETDATA_DISABLE_CLOUD=1
+    # panele: webserver (/netdata/ i stub_status na :8090) + wyjscie do
+    # internetu (alarmy ntfy, baza zewnetrzna); dane: lokalna baza (kolektor
+    # postgres). Mapa: docs/architektura/sieci.md.
+    networks:
+      - panele
+      - dane
     volumes:
       # Configi (bind-mount z BPP_CONFIGS_DIR, RO).
       - ${BPP_CONFIGS_DIR}/netdata/netdata.conf:/etc/netdata/netdata.conf:ro

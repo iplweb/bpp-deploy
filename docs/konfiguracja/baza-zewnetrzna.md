@@ -124,10 +124,23 @@ po zmianie `listen_addresses` — restart PostgreSQL. Otwórz też port na firew
 serwera bazy, wyłącznie dla adresu hosta BPP.
 
 !!! warning "Szyfrowanie połączenia (SSL)"
-    BPP nie wymusza SSL do bazy, a **monitoring (Netdata, Grafana) łączy się
-    bez SSL** (`sslmode=disable` na sztywno), więc wpisy `hostssl` (wymuszające
-    SSL) zablokują co najmniej metryki.
-    Używaj `host` i trzymaj ruch w sieci prywatnej/VPN między hostem BPP a bazą.
+    Między hostem BPP a bazą idą hasła ról i wszystkie dane BPP. Zalecenie:
+
+    1. **Włącz SSL na serwerze bazy** (`ssl = on` + certyfikat w
+       `postgresql.conf`). Aplikacja BPP łączy się przez libpq z domyślnym
+       `sslmode=prefer`, więc gdy serwer oferuje SSL, appserver, workery
+       i backup **szyfrują** połączenie bez żadnej zmiany po stronie BPP.
+       (`DJANGO_BPP_DB_DISABLE_SSL=1` w `.env` to wyłącza — nie ustawiaj go dla
+       bazy zewnętrznej.)
+    2. `prefer` nie sprawdza certyfikatu, więc nie chroni przed podstawieniem
+       serwera w sieci. **Monitoring (Netdata, Grafana) łączy się bez SSL**
+       (`sslmode=disable` na sztywno), a rola `bpp_monitor` loguje się hasłem.
+       Dlatego niezależnie od punktu 1 trzymaj ruch w **sieci prywatnej albo
+       VPN** między hostem BPP a bazą i wpuszczaj w firewallu tylko adres
+       hosta BPP.
+    3. Wpisy `hostssl` (wymuszające SSL) dla roli aplikacji są możliwe po
+       włączeniu SSL na serwerze; dla `bpp_monitor` zostaw `host` — inaczej
+       metryki przestaną działać.
 
 ## 3. Podłączenie BPP
 

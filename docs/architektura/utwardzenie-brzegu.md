@@ -22,7 +22,7 @@ co WAF mógłby zauważyć.
 
 !!! warning "To była regresja, nie brak funkcji"
 
-    Obraz `owasp/modsecurity-crs:nginx` ma w środowisku `SERVER_TOKENS=off`.
+    Obraz `owasp/modsecurity-crs` (wariant `nginx`) ma w środowisku `SERVER_TOKENS=off`.
     Dyrektywa, która tę zmienną czyta, siedzi jednak w **jego**
     `templates/conf.d/default.conf.template` — a ten plik
     [celowo nadpisujemy własnym](waf.md#1-inny-katalog-wyjsciowy-envsubst).
@@ -156,8 +156,10 @@ i **1.31.9** (mainline). Dopóki `owasp/modsecurity-crs:nginx` nie miał
 poprawionego nginksa (do 19 listopada 2026), h2 i h3 były wyłączone
 w szablonach. Teraz są znowu włączone.
 
-**Zabezpieczenie na nieaktualny obraz lokalny.** Tag obrazu jest pływający,
-a `make up` obrazów **nie pobiera** (robią to `make pull` i `make run`). Po samym
+**Zabezpieczenie na nieaktualny obraz lokalny.** Tag obrazu jest od grudnia 2026
+przypięty do wersji ([WAF → Konfiguracja](waf.md#konfiguracja)), ale `make up`
+obrazów **nie pobiera** (robią to `make pull` i `make run`), a tag można podbić
+do obrazu z podatnym nginksem. Po samym
 `git pull && make up` na hoście, który ma jeszcze stary obraz z nginx 1.30.6,
 h2 wróciłoby na podatnej binarce. Dlatego na starcie kontenera
 `defaults/webserver/99-bpp-nginx2root-guard.sh` (ostatni w
@@ -168,7 +170,7 @@ ostrzeżenie. Na załatanej wersji skrypt niczego nie zmienia.
 
 ```bash
 docker compose logs webserver | grep nginx2root
-docker run --rm --entrypoint nginx owasp/modsecurity-crs:nginx -v   # >= 1.30.7 lub >= 1.31.9
+docker compose exec webserver nginx -v   # >= 1.30.7 lub >= 1.31.9
 ```
 
 Jeśli w logu jest `vulnerable to NGINX2Root`: `make pull && make up`.
@@ -177,6 +179,51 @@ Nieczytelna wersja jest traktowana jako podatna (bezpieczniej spaść do
 HTTP/1.1). Błąd skryptu nigdy nie zatrzymuje startu nginksa. Test:
 `test_nginx2root_guard` w `tests/test_makefile.sh` (stub `nginx -v`, wersje
 graniczne obu gałęzi).
+
+## Segment `..` w ścieżce → 400 {#segment-kropka-kropka}
+
+```nginx
+# defaults/webserver/_bpp-locations.conf, kontekst server
+if ($request_uri ~* "^[^?]*(?:/|%2f|\\\\|%5c)(?:\.|%2e)(?:\.|%2e)(?:/|%2f|\\\\|%5c|\?|$)") {
+    return 400;
+}
+```
+
+nginx kieruje żądanie po ścieżce znormalizowanej, a appserver i ModSecurity
+dostają ją surową. `/grafana/../bpp/...` omijało przez to WAF (wyjątek dla
+Grafany). Pełny opis, tabela przed/po i druga warstwa w regułach WAF-u:
+[WAF → Segment `..` w ścieżce](waf.md#segment-kropka-kropka).
+
+## TLS: tylko 1.2 i 1.3
+
+`ssl_protocols TLSv1.2 TLSv1.3;` i szyfry ECDHE z AEAD (profil „intermediate”
+Mozilli) w kontekście `http` w `default.conf.template` — jedno miejsce dla
+wszystkich vhostów i dla catch-all na `:443` (wersję protokołu negocjuje się,
+zanim nginx wybierze vhost po SNI, więc liczy się serwer domyślny). TLS 1.0
+i 1.1 są wycofane (RFC 8996). Sprawdzenie z zewnątrz:
+
+```bash
+openssl s_client -connect bpp.example.org:443 -tls1_1 </dev/null   # ma się nie udać
+```
+
+## `/media/`: CSP `sandbox` dla HTML i SVG
+
+Pliki w `/media/` wgrywają użytkownicy, także anonimowi (zgłoszenia). HTML albo
+SVG otwarty z domeny BPP wykonałby swój JavaScript w jej kontekście (sesja,
+token CSRF). Dla odpowiedzi `text/html`, `application/xhtml+xml`,
+`image/svg+xml` i XML nginx dokłada `Content-Security-Policy: sandbox` —
+przeglądarka traktuje taki dokument jak obcy origin bez skryptów.
+
+**Nie dla wszystkiego:** PDF pod `CSP: sandbox` nie wyświetla się
+w przeglądarce Chrome, a PDF-y to większość `/media/`. Typ rozpoznaje mapa na
+`$sent_http_content_type` w `default.conf.template`. Ten sam nagłówek dostaje
+`/media/protected/` (pliki wydawane przez Django przez `X-Accel-Redirect`).
+
+!!! warning "`add_header` w locationie wyłącza dziedziczenie"
+    Location z własnym `add_header` nie dziedziczy nagłówków z serwera — dlatego
+    `/media/` i `/media/protected/` includują jawnie `security-headers.conf`
+    (HSTS, `nosniff`, Referrer-Policy). Sprawdza to `make test-nginx-limits`
+    (HTML/SVG: `sandbox` + HSTS + `nosniff`; PDF: bez CSP, z HSTS).
 
 ## Pułapka przy każdej zmianie: regex bije prefiks
 

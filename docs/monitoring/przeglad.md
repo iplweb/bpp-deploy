@@ -36,7 +36,12 @@ https://<domena>/dozzle/
 Loki **nie jest** publicznie wystawiony — odpytywany tylko przez Grafanę.
 
 Grafana działa w trybie **auth proxy** za nginx + authserver. Nagłówki: `X-WEBAUTH-USER`,
-`X-WEBAUTH-EMAIL`, `X-WEBAUTH-NAME`. Auto-signup jako Admin.
+`X-WEBAUTH-EMAIL`, `X-WEBAUTH-NAME`. Auto-signup jako Admin. Nagłówek jest
+przyjmowany **wyłącznie od webservera** (`GF_AUTH_PROXY_WHITELIST` = jego stały
+adres w sieci `panele`), a logowanie hasłem (Basic Auth, formularz) jest
+wyłączone — [Sieci Dockera](../architektura/sieci.md). Bezpośrednie
+`curl http://grafana:3000/…` z innego kontenera dostaje 401; używaj Grafany
+przez `https://<domena>/grafana/`.
 
 ## CLI
 

@@ -134,7 +134,8 @@ shadow_restore_db() {
 # Normalny entrypoint obrazu, wlasne puste wolumeny static/media (media mozna
 # wczesniej wypelnic - wolumen tworzymy tylko, gdy go nie ma). Kanaly
 # powiadomien wyzerowane - blad shadowa nie trafia do produkcyjnego
-# Rollbara/GlitchTipa/Slacka.
+# Rollbara/GlitchTipa/Slacka. Haslo Redisa wyzerowane: shadow-redis jest bez
+# hasla, a produkcyjne DJANGO_BPP_REDIS_PASSWORD z .env dawaloby NOAUTH.
 shadow_start_app() {
     local image="$1" env_file="$2"
     docker volume create "$SHADOW_STATIC_VOL" >/dev/null
@@ -144,6 +145,7 @@ shadow_start_app() {
         -e DJANGO_BPP_DB_HOST="$SHADOW_DB" \
         -e DJANGO_BPP_DB_PORT=5432 \
         -e DJANGO_BPP_REDIS_HOST="$SHADOW_REDIS" \
+        -e DJANGO_BPP_REDIS_PASSWORD= \
         -e STATIC_ROOT=/staticroot/ \
         -e DJANGO_BPP_MEDIA_ROOT=/mediaroot \
         -e ROLLBAR_ACCESS_TOKEN= \
