@@ -820,8 +820,12 @@ test_external_sentinel_logs_in() {
 #     GF_AUTH_PROXY_WHITELIST Grafany (inaczej kazdy kontener moglby podac
 #     X-WEBAUTH-USER: admin), a Grafana bez logowania haslem.
 _svc_sieci() {  # SERWIS PLIK_CONFIG -> posortowane nazwy sieci w jednej linii
-    svc_block "$1" "$2" \
-        | awk '/^    networks:$/ {inb=1; next} inb && /^    [a-z]/ {exit} inb && /^      [a-z][a-z-]*:/ {sub(/^ +/, ""); sub(/:.*/, ""); print}' \
+    # Bez `exit` w awk na koncu potoku: pod `pipefail` wczesniejsze ogniwo
+    # dostaje SIGPIPE i caly skrypt konczy sie bledem (na CI, nie lokalnie).
+    local blok
+    blok="$(svc_block "$1" "$2")"
+    printf '%s\n' "$blok" \
+        | awk '/^    networks:$/ && !d {inb=1; next} inb && /^    [a-z]/ {inb=0; d=1} inb && /^      [a-z][a-z-]*:/ {sub(/^ +/, ""); sub(/:.*/, ""); print}' \
         | sort | tr '\n' ' ' | sed 's/ $//'
 }
 
@@ -861,9 +865,11 @@ test_compose_network_segmentation() {
     # Sieci wewnetrzne naprawde sa `internal` (bez wyjscia do internetu).
     local sieci
     sieci="$(awk '/^networks:$/ {inb=1; next} inb && /^[a-z]/ {exit} inb' "$f")"
+    local blok_sieci
     for svc in dane sidecary motyw-kompilator; do
-        if printf '%s\n' "$sieci" | awk -v s="^  $svc:" '$0 ~ s {inb=1; next} inb && /^  [a-z]/ {exit} inb' \
-                | grep -q 'internal: true'; then
+        blok_sieci="$(printf '%s\n' "$sieci" \
+            | awk -v s="^  $svc:" '$0 ~ s && !d {inb=1; next} inb && /^  [a-z]/ {inb=0; d=1} inb')"
+        if [[ "$blok_sieci" == *"internal: true"* ]]; then
             pass "siec $svc jest internal"
         else
             fail "siec $svc NIE jest internal"
@@ -885,7 +891,7 @@ test_compose_network_segmentation() {
         'GF_AUTH_DISABLE_LOGIN_FORM: "true"' "$(svc_block grafana "$f")"
     # Staly adres musi lezec POZA pula dynamiczna, inaczej inny kontener
     # moglby go zajac przed webserverem.
-    if printf '%s\n' "$sieci" | grep -q "ip_range: ${ip_web%.*}.128/25"; then
+    if [[ "$sieci" == *"ip_range: ${ip_web%.*}.128/25"* ]]; then
         pass "panele: pula dynamiczna .128/25, staly adres webservera poza nia"
     else
         fail "panele: brak ip_range ${ip_web%.*}.128/25"
@@ -894,9 +900,9 @@ test_compose_network_segmentation() {
     # Podsiec paneli konfigurowalna z .env (kolizja z siecia hosta).
     printf 'BPP_SIEC_PANELE=10.99.7\n' >> "$cfg/.env"
     out="$(cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" docker compose -p bpp-compose-test config 2>/dev/null)"
-    if printf '%s\n' "$out" | grep -q 'subnet: 10.99.7.0/24' \
-            && printf '%s\n' "$out" | grep -q 'GF_AUTH_PROXY_WHITELIST: 10.99.7.10' \
-            && printf '%s\n' "$out" | grep -q 'ipv4_address: 10.99.7.10'; then
+    if [[ "$out" == *"subnet: 10.99.7.0/24"* ]] \
+            && [[ "$out" == *"GF_AUTH_PROXY_WHITELIST: 10.99.7.10"* ]] \
+            && [[ "$out" == *"ipv4_address: 10.99.7.10"* ]]; then
         pass "BPP_SIEC_PANELE przestawia podsiec, adres webservera i whitelist razem"
     else
         fail "BPP_SIEC_PANELE nie przestawil wszystkich trzech miejsc"
@@ -907,8 +913,11 @@ test_compose_network_segmentation() {
     if (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" BPP_DATABASE_COMPOSE=docker-compose.database.external.yml \
             docker compose -p bpp-compose-test config >"$f" 2>/dev/null); then
         jest="$(_svc_sieci dbserver "$f")"
-        [ "$jest" = "default" ] && pass "external: wartownik w sieci default" \
-            || fail "external: wartownik w '$jest' (oczekiwane default — dane jest internal)"
+        if [ "$jest" = "default" ]; then
+            pass "external: wartownik w sieci default"
+        else
+            fail "external: wartownik w '$jest' (oczekiwane default — dane jest internal)"
+        fi
     else
         fail "compose config (external) nie wyrenderowal sie"
     fi
@@ -979,15 +988,21 @@ test_redis_password_optin() {
     printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\n' "$cfg" > "$cfg/.env"
     (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" docker compose -p bpp-compose-test config >"$f" 2>/dev/null)
     url="$(svc_block flower "$f" | awk -F': ' '/CELERY_BROKER_URL:/ {print $2}')"
-    [ "$url" = "redis://redis:6379/1" ] && pass "bez hasla: Flower redis://redis:6379/1" \
-        || fail "bez hasla: Flower '$url'"
+    if [ "$url" = "redis://redis:6379/1" ]; then
+        pass "bez hasla: Flower redis://redis:6379/1"
+    else
+        fail "bez hasla: Flower '$url'"
+    fi
     assert_svc_contains "bez hasla: REDISCLI_AUTH puste" 'REDISCLI_AUTH: ""' "$(svc_block redis "$f")"
 
     printf 'DJANGO_BPP_REDIS_PASSWORD=0123abcd\n' >> "$cfg/.env"
     (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" docker compose -p bpp-compose-test config >"$f" 2>/dev/null)
     url="$(svc_block flower "$f" | awk -F': ' '/CELERY_BROKER_URL:/ {print $2}')"
-    [ "$url" = "redis://:0123abcd@redis:6379/1" ] && pass "z haslem: Flower redis://:H@redis:6379/1" \
-        || fail "z haslem: Flower '$url'"
+    if [ "$url" = "redis://:0123abcd@redis:6379/1" ]; then
+        pass "z haslem: Flower redis://:H@redis:6379/1"
+    else
+        fail "z haslem: Flower '$url'"
+    fi
     local r
     r="$(svc_block redis "$f")"
     assert_svc_contains "z haslem: REDISCLI_AUTH w srodowisku redisa" 'REDISCLI_AUTH: 0123abcd' "$r"
@@ -1038,7 +1053,11 @@ test_nginx_upgrade_map_and_guards() {
         pass "mapa Upgrade bez ogolnego ~."
     fi
     for f in bpp-body-default.inc bpp-body-duze.inc bpp-body-zgloszenia.inc; do
-        [ -f "$d/$f" ] && pass "25-render tworzy $f" || fail "25-render nie stworzyl $f"
+        if [ -f "$d/$f" ]; then
+            pass "25-render tworzy $f"
+        else
+            fail "25-render nie stworzyl $f"
+        fi
     done
     rm -rf "$d"
 
@@ -1059,10 +1078,13 @@ test_nginx_upgrade_map_and_guards() {
     else
         pass "vhost.conf.template bez globalnego client_max_body_size"
     fi
-    awk '/^location \/zglos_publikacje\/ \{/ {inb=1} inb && /^\}/ {exit} inb' "$loc" \
-        | grep -q 'bpp-body-zgloszenia.inc' \
-        && pass "/zglos_publikacje/ (anonimy) z wlasnym limitem ciala" \
-        || fail "/zglos_publikacje/ bez bpp-body-zgloszenia.inc"
+    local blok_zgl
+    blok_zgl="$(awk '/^location \/zglos_publikacje\/ \{/ {inb=1} inb && /^\}/ {exit} inb' "$loc")"
+    if [[ "$blok_zgl" == *"bpp-body-zgloszenia.inc"* ]]; then
+        pass "/zglos_publikacje/ (anonimy) z wlasnym limitem ciala"
+    else
+        fail "/zglos_publikacje/ bez bpp-body-zgloszenia.inc"
+    fi
     # Wyjatki sciezkowe WAF nie moga wrocic na surowe REQUEST_URI (obejscie przez ..).
     local ms="$REPO_DIR/defaults/webserver/modsecurity-override.conf.template" id
     for id in 10002 10003 10004 10006 10007; do
