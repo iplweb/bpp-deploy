@@ -72,11 +72,21 @@ fi
 # Render atomowy (tmp -> mv): crash w trakcie nie zostawia obcietego datasource.
 _tmp="${OUT}.tmp.$$"
 trap 'rm -f "$_tmp"' EXIT
+# HASLO bpp_monitor NIE jest podstawiane: `${DJANGO_BPP_PG_MONITOR_PASSWORD}`
+# zostaje w pliku doslownie, a Grafana rozwija je przy provisioningu ze
+# swojego srodowiska (docker-compose.monitoring.yml przekazuje te zmienna).
+# Dzieki temu w datasources.yaml nie ma sekretu. Pliku nie da sie zamknac
+# na 0600: to bind-mount, a Grafana chodzi jako uid 472, wiec nie
+# przeczytalaby pliku nalezacego do operatora. Plik bez sekretu moze miec
+# zwykle 0644. (Stary szablon z czasow Prometheusa uzywal hasla aplikacji —
+# DJANGO_BPP_DB_PASSWORD nadal jest podstawiane, zeby tamten render nie
+# zostal z placeholderem, ktorego Grafana nie zna.)
+#
 # sed: zdejmij ewentualne cudzyslowy wokol wartosci (zachowanie z czasow
 # Makefile-owego targetu - niektore .env-y maja wartosci w cudzyslowiu).
 render_template "$TPL" \
     DJANGO_BPP_DB_HOST DJANGO_BPP_DB_PORT DJANGO_BPP_DB_NAME \
-    DJANGO_BPP_DB_USER DJANGO_BPP_DB_PASSWORD DJANGO_BPP_PG_MONITOR_PASSWORD \
+    DJANGO_BPP_DB_USER DJANGO_BPP_DB_PASSWORD \
     | sed 's/"\([^"]*\)"/\1/g' \
     > "$_tmp"
 mv "$_tmp" "$OUT"

@@ -48,6 +48,15 @@ ENGINE="${MODSEC_RULE_ENGINE:-On}"
 # jawne `--platform`: na x86 to no-op, na arm64 wlacza emulacje (zawodna —
 # patrz komentarz przy `sprawdz_http3`).
 H3_IMAGE="${WAF_TEST_H3_IMAGE:-ymuski/curl-http3}"
+
+# Obraz webservera — TEN SAM tag, ktory ma produkcja (czytany z compose, zeby
+# test nie rozjechal sie z deploymentem przy podbiciu wersji CRS).
+# WAF_TEST_IMAGE nadpisuje (np. inny lokalny tag bez pobierania).
+CRS_IMAGE="${WAF_TEST_IMAGE:-$(sed -n 's/^ *image: *\(owasp\/modsecurity-crs:[^ ]*\).*/\1/p' "$REPO_DIR/docker-compose.infrastructure.yml" | head -1)}"
+if [ -z "$CRS_IMAGE" ]; then
+    echo "BLAD: nie znalazlem obrazu owasp/modsecurity-crs w docker-compose.infrastructure.yml" >&2
+    exit 1
+fi
 H3_PLATFORM="--platform=linux/amd64"
 
 # shellcheck disable=SC2317  # wolane przez `trap`, shellcheck tego nie widzi
@@ -178,7 +187,7 @@ chmod -R a+rX "$TMP"
 # — tutaj sprawdzamy, ze ten mechanizm faktycznie wystarcza nginksowi do startu.
 docker volume create "$VOL" >/dev/null
 if ! docker run --rm --user 0:0 -v "$VOL:/var/log/nginx-shared" \
-        --entrypoint sh owasp/modsecurity-crs:nginx \
+        --entrypoint sh "$CRS_IMAGE" \
         -c 'chown -R nginx:nginx /var/log/nginx-shared' >/dev/null 2>&1; then
     echo "BLAD: nie udalo sie przygotowac wolumenu access logu ($VOL)."
     exit 1
@@ -222,7 +231,7 @@ if ! docker run -d --name "$FRONT" --network "$NET" --network-alias "$HOST_NAME"
     -v "$W/30-render-bpp-vhosts.sh:/docker-entrypoint.d/30-render-bpp-vhosts.sh:ro" \
     -v "$W/25-render-bpp-limits.sh:/docker-entrypoint.d/25-render-bpp-limits.sh:ro" \
     -v "$W/99-bpp-nginx2root-guard.sh:/docker-entrypoint.d/99-bpp-nginx2root-guard.sh:ro" \
-    owasp/modsecurity-crs:nginx >/dev/null; then
+    "$CRS_IMAGE" >/dev/null; then
     echo "BLAD: nie udalo sie wystartowac webservera ($FRONT)."
     exit 1
 fi
@@ -1436,6 +1445,63 @@ else
         "brak zapisu — sprawdz uprawnienia wolumenu (serwis webserver-init)"
     BLEDY=$((BLEDY + 1))
 fi
+
+# --------------------------------------------------------------------------
+# Segment `..` w surowej sciezce -> 400 (obejscie wyjatkow WAF)
+# --------------------------------------------------------------------------
+# Zmierzone 2026-12-21 (przed poprawka): `/grafana/../bpp/szukaj/?q=<XSS>`
+# dawalo 200 — nginx kierowal zadanie po ZNORMALIZOWANEJ sciezce do
+# appservera, a ModSecurity oceniajac SUROWE REQUEST_URI trafial w wyjatek
+# 10006 (WAF wylaczony dla /grafana). To samo przez 10002, 10003 i 10009.
+# Teraz nginx odrzuca kazdy segment `..` (takze %2e%2e, %2f, %5c) kodem 400,
+# zanim zadanie dotrze do WAF-u.
+#
+# `--path-as-is`: bez tego curl sam zwija `..` i test niczego nie sprawdza
+# (dlatego przypadek `.well-known/../.git/config` w tabelce wyzej testuje cos
+# innego — blokade plikow ukrytych po normalizacji).
+#
+# KONTROLE: `a..b` w nazwie segmentu i `..` w query stringu NIE moga dostac
+# 400 (legalne adresy), a sam payload bez `..` ma byc dalej blokowany — inaczej
+# 400 ponizej moglby pochodzic z czegos innego niz nasza zapora.
+XSS_Q='q=%3Cscript%3Ealert(1)%3C/script%3E'
+PRZYPADKI_KROPKI=(
+  "400|grafana/../ (wyjatek 10006)|/grafana/../bpp/szukaj/?$XSS_Q"
+  "400|grafana/%2e%2e/ (kodowane kropki)|/grafana/%2e%2e/bpp/szukaj/?$XSS_Q"
+  "400|grafana/..%2F (kodowany ukosnik)|/grafana/..%2Fbpp/szukaj/?$XSS_Q"
+  "400|grafana/%2E%2E%2f (wielkosc liter)|/grafana/%2E%2E%2fbpp/szukaj/?$XSS_Q"
+  "400|admin/a/b/../../../ (wyjatek 10009)|/admin/a/b/../../../bpp/szukaj/?$XSS_Q"
+  "400|admin/dbtemplates/../../ (wyjatek 10002)|/admin/dbtemplates/../../bpp/szukaj/?$XSS_Q"
+  "400|bpp/zapytanie/../ (wyjatek 10003)|/bpp/zapytanie/../szukaj/?$XSS_Q"
+  "400|%5c..%5c (backslash)|/bpp/%5c..%5cszukaj/"
+  "400|.. na koncu sciezki|/bpp/szukaj/.."
+  "BLOK|kontrola: ten sam payload bez ..|/bpp/szukaj/?$XSS_Q"
+  "200|kontrola: a..b w segmencie|/bpp/rekord/a..b/"
+  "200|kontrola: .. tylko w query stringu|/bpp/szukaj/?strona=.."
+)
+echo
+printf "%-6s %-46s %s\n" "WYNIK" "SEGMENT .. W SUROWEJ SCIEZCE" "SZCZEGOLY"
+printf -- '----------------------------------------------------------------------------------\n'
+for wpis in "${PRZYPADKI_KROPKI[@]}"; do
+    IFS='|' read -r oczek opis sciezka <<< "$wpis"
+    LACZNIE=$((LACZNIE + 1))
+    kod=$(curl -sk --http1.1 --path-as-is -o /dev/null -w '%{http_code}' --max-time 8 \
+        --resolve "$HOST_NAME:$PORT:127.0.0.1" \
+        "https://$HOST_NAME:$PORT$sciezka" 2>/dev/null)
+    rc=$?
+    if [ "$rc" -eq 52 ] || [ "$rc" -eq 56 ] || [ "$rc" -eq 92 ]; then
+        faktyczny="BLOK"
+    elif [ "$rc" -ne 0 ]; then
+        faktyczny="BLAD(curl $rc)"
+    else
+        faktyczny="$kod"
+    fi
+    if [ "$faktyczny" = "$oczek" ]; then
+        printf "  \033[32mOK\033[0m   %-46s %s\n" "$opis" "$faktyczny"
+    else
+        printf "  \033[31mFAIL\033[0m %-46s oczekiwano %s, jest %s\n" "$opis" "$oczek" "$faktyczny"
+        BLEDY=$((BLEDY + 1))
+    fi
+done
 
 # Naglowek `Server` nie moze niesc numeru wersji (server_tokens off).
 #

@@ -34,6 +34,13 @@ services:
       # Opcjonalnie: jawny procent rdzeni (domyslnie 75% w obrazie) lub recykling
       # po N zadaniach - odkomentuj/ustaw w .env w razie potrzeby:
       # CELERY_WORKER_CONCURRENCY_PERCENT / CELERY_WORKER_MAX_TASKS_PER_CHILD.
+    # default: wyjscie do internetu (PBN, Crossref, poczta, baza zewnetrzna);
+    # dane: Redis (broker) i lokalna baza; sidecary: GROBID (importer
+    # publikacji) i html2docx (eksport oswiadczen). Mapa: docs/architektura/sieci.md.
+    networks:
+      - default
+      - dane
+      - sidecary
     volumes:
       - staticfiles:/staticroot
       - media:/mediaroot
@@ -76,6 +83,11 @@ services:
       # LISTEN na polaczeniu oddanym do puli zostalby na nim po zamknieciu —
       # pula nigdy, nawet gdy ktos wpisze DJANGO_BPP_DB_POOL do .env.
       DJANGO_BPP_DB_POOL: "false"
+    # default: wyjscie do internetu (PBN, Crossref, poczta, baza zewnetrzna);
+    # dane: Redis (broker) i lokalna baza. Mapa: docs/architektura/sieci.md.
+    networks:
+      - default
+      - dane
     # entrypoint: ["python", "src/manage.py", "denorm_queue"]
     # healthcheck:
     #   test: ["CMD-SHELL", "pgrep -f 'denorm_queue' > /dev/null"]
@@ -115,6 +127,11 @@ services:
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     entrypoint: celery -A django_bpp.celery_tasks status
+    # default: wyjscie do internetu (PBN, Crossref, poczta, baza zewnetrzna);
+    # dane: Redis (broker) i lokalna baza. Mapa: docs/architektura/sieci.md.
+    networks:
+      - default
+      - dane
     depends_on:
       workerserver:
         condition: service_healthy
@@ -124,6 +141,11 @@ services:
     image: iplweb/bpp_beatserver:${DOCKER_VERSION:-latest}
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
+    # default: wyjscie do internetu (PBN, Crossref, poczta, baza zewnetrzna);
+    # dane: Redis (broker) i lokalna baza. Mapa: docs/architektura/sieci.md.
+    networks:
+      - default
+      - dane
     restart: unless-stopped
     volumes:
       - staticfiles:/staticroot
@@ -177,13 +199,23 @@ services:
     image: mher/flower:2.0.1
     restart: unless-stopped
     logging: *default-logging
-    env_file: ${BPP_CONFIGS_DIR}/.env
+    # BEZ env_file: Flower potrzebuje tylko adresu brokera i wlasnych FLOWER_*
+    # (nizej). Dawniej dostawal caly .env — SECRET_KEY, haslo bazy itd.
+    #
+    # Haslo Redisa (opt-in, DJANGO_BPP_REDIS_PASSWORD) wchodzi w URL jako
+    # `redis://:HASLO@redis:6379/1`; puste = URL bez hasla jak dawniej.
+    # Haslo musi byc bezpieczne w URL-u (litery, cyfry; `openssl rand -hex 32`).
     environment:
-      - CELERY_BROKER_URL=redis://redis:6379/${DJANGO_BPP_REDIS_DB_BROKER:-1}
+      - CELERY_BROKER_URL=redis://${DJANGO_BPP_REDIS_PASSWORD:+:}${DJANGO_BPP_REDIS_PASSWORD:-}${DJANGO_BPP_REDIS_PASSWORD:+@}redis:6379/${DJANGO_BPP_REDIS_DB_BROKER:-1}
       - FLOWER_PORT=5555
       - FLOWER_URL_PREFIX=/flower
       # Ogranicza historie zadan trzymana w RAM, zeby limit 128m byl bezpieczny.
       - FLOWER_MAX_TASKS=${FLOWER_MAX_TASKS:-10000}
+    # dane: Redis (broker); panele: za nginksem (/flower/). Bez `default` —
+    # Flower nie potrzebuje internetu ani appservera.
+    networks:
+      - dane
+      - panele
     depends_on:
       redis:
         condition: service_healthy

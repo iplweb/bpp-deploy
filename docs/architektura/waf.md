@@ -1,7 +1,8 @@
 # WAF na brzegu (ModSecurity + OWASP CRS)
 
 Webserver BPP nie jest gołym nginksem — to obraz
-[`owasp/modsecurity-crs:nginx`](https://github.com/coreruleset/modsecurity-crs-docker),
+[`owasp/modsecurity-crs`](https://github.com/coreruleset/modsecurity-crs-docker)
+(wariant `nginx`, tag przypięty do wersji),
 czyli **ten sam oficjalny nginx** plus moduł ModSecurity i reguły OWASP Core
 Rule Set. Zapytania są sprawdzane pod kątem znanych klas ataków, zanim dotkną
 Django.
@@ -47,7 +48,7 @@ instalacja nie wymaga żadnych zmian).
 |---|---|---|---|
 | `MODSEC_RULE_ENGINE` | `On` | `On` | blokowanie włączone |
 | `BLOCKING_PARANOIA` | `1` | `1` | poziom agresywności reguł |
-| `MODSEC_REQ_BODY_LIMIT` | `132120576` (126 MiB) | `13107200` (12,5 MiB) | **musi być ≥ `client_max_body_size 120M`** |
+| `MODSEC_REQ_BODY_LIMIT` | `132120576` (126 MiB) | `13107200` (12,5 MiB) | **musi być ≥ największego `client_max_body_size`** (`BPP_NGINX_MAX_BODY_DUZE_MB`, 120 MB — [Rozmiar ciała żądania](rate-limiting.md#rozmiar-ciala-zadania)) |
 | `MODSEC_REQ_BODY_NOFILES_LIMIT` | `4194304` (4 MiB) | `131072` (128 KiB) | duże formularze BPP |
 | `MODSEC_AUDIT_LOG_PARTS` | `AHZ` | `ABIJDEFHZ` | **bez ciał i bez nagłówków w logu** |
 | `MODSEC_AUDIT_LOG_RELEVANT_STATUS` | `^$` (nigdy) | `^(?:5\|4(?!04))` | **audit log wyłącznie z trafień reguł** |
@@ -65,11 +66,23 @@ instalacja nie wymaga żadnych zmian).
     żadnego komunikatu. Deklarujemy wersję zamiast wyłączać regułę — polityka
     wersji protokołu zostaje egzekwowana.
 
-!!! warning "Obraz CRS to tag pływający"
-    `owasp/modsecurity-crs:nginx` nie jest przypięty do wersji. Przebudowa
-    z 2026-08-05 zaczęła egzekwować 920430 i **zablokowała h3** — złapał to
-    dopiero `make test-waf` w CI, dzień po tym, jak ten sam test przechodził.
-    Po każdej aktualizacji obrazu warto puścić `make test-waf`.
+!!! warning "Obraz CRS jest przypięty do wersji — aktualizacja to świadoma zmiana"
+    Do grudnia 2026 webserver chodził na pływającym tagu
+    `owasp/modsecurity-crs:nginx`. Przebudowa z 2026-08-05 zaczęła egzekwować
+    920430 i **zablokowała h3** — złapał to dopiero `make test-waf` w CI, dzień
+    po tym, jak ten sam test przechodził. Do tego każdy host miał taki CRS,
+    jaki akurat pobrał.
+
+    Teraz `docker-compose.infrastructure.yml` ma tag z wersją
+    (`owasp/modsecurity-crs:4.31.0-nginx-202612200312`) w **dwóch** miejscach:
+    `webserver-init` i `webserver`. `make test-waf` i `make test-nginx-limits`
+    czytają ten tag z compose, więc testują dokładnie to, co pójdzie na
+    produkcję. Aktualizacja CRS = podbij tag w obu miejscach, puść
+    `make test-waf` (lokalnie, z nowym obrazem) i dopiero wtedy wdrażaj.
+    Inny lokalny obraz bez pobierania: `WAF_TEST_IMAGE=... make test-waf`.
+
+    Strażnik NGINX2Root (`99-bpp-nginx2root-guard.sh`) zostaje — chroni też
+    przed tagiem podbitym do obrazu z podatnym nginksem.
 
 !!! danger "Nie przywracaj domyślnych `MODSEC_AUDIT_LOG_PARTS`"
     Domyślne `ABIJDEFHZ` zawiera `I` (ciało żądania) i `E` (ciało odpowiedzi,
@@ -149,6 +162,16 @@ Zakres ID `1-99999` jest zarezerwowany dla reguł lokalnych (CRS używa
 `900000-999999`).
 
 Obecnie jest ich dwanaście:
+
+!!! danger "Wyjątki po ścieżce: `REQUEST_FILENAME` + `t:normalizePath`, nigdy surowe `REQUEST_URI`"
+    Zobacz [Segment `..` w ścieżce](#segment-kropka-kropka): wyjątek
+    zakotwiczony na surowym `REQUEST_URI` (`^/grafana(/|$)`) przepuszczał
+    `/grafana/../bpp/szukaj/?q=<script>` bez WAF-u do Django. Reguły
+    `10002`, `10003`, `10004`, `10006` i `10007` patrzą dziś na
+    `REQUEST_FILENAME` (sama ścieżka, bez query stringa) po `t:normalizePath`,
+    a `10009` i `10018` dostały `t:normalizePath`. Wyjątek `10001`
+    (`@streq /healthz`) zostaje na `REQUEST_URI` — dokładna równość, `..` jej nie
+    oszuka.
 
 - **`id:10001` — healthcheck poza audytem.** Healthcheck Dockera
   (`curl http://127.0.0.1:80/healthz` co 10 s) zapalał regułę `920350`
@@ -294,6 +317,44 @@ przychodzące do paneli są nadal w pełni blokowane.
     m.in. `ruleEngine`, `auditEngine`, `ruleRemoveById` (także z zakresem `A-B`)
     i `ruleRemoveByTag`.
 
+## Segment `..` w ścieżce — obejście wyjątków {#segment-kropka-kropka}
+
+**Problem (zmierzone 2026-12-21).** nginx wybiera `location` po ścieżce
+**zdekodowanej i znormalizowanej** (`/grafana/../bpp/szukaj/` → `/bpp/szukaj/`),
+ale `proxy_pass http://$upstream_appserver:8000;` (bez URI) przekazuje
+appserverowi **surowe** `$request_uri` — z `..` w środku. ModSecurity ocenia
+surowe `REQUEST_URI`. Wyjątek zakotwiczony na nim (`^/grafana(/|$)`, reguła
+`10006` = silnik wyłączony) pasował więc do żądania, które w rzeczywistości szło
+do Django:
+
+| Żądanie (`curl --path-as-is`) | Przed | Po |
+|---|---|---|
+| `/bpp/szukaj/?q=<script>…` (kontrola) | 444 (blokada) | 444 (blokada) |
+| `/grafana/../bpp/szukaj/?q=<script>…` (10006) | **200** | 400 |
+| `/grafana/%2e%2e/bpp/szukaj/?q=<script>…` | **200** | 400 |
+| `/grafana/..%2Fbpp/szukaj/?q=<script>…` | **200** | 400 |
+| `/admin/a/b/../../../bpp/szukaj/?q=<script>…` (10009) | **200** | 400 |
+| `/admin/dbtemplates/../../bpp/szukaj/?q=<script>…` (10002) | **200** | 400 |
+| `/bpp/zapytanie/../szukaj/?q=<script>…` (10003) | **200** | 400 |
+| `/bpp/rekord/a..b/` (legalny adres) | 200 | 200 |
+
+Poprawka ma dwie warstwy:
+
+1. **nginx odrzuca segment `..` kodem 400** (`_bpp-locations.conf`, kontekst
+   `server`, przed ModSecurity i limitami). Łapie `/`, `\`, `%2f`, `%5c` jako
+   separator i kropki dosłowne lub `%2e`, bez względu na wielkość liter.
+   Tylko **cały** segment — `a..b` przechodzi; `..` w query stringu też.
+   Żadna legalna ścieżka BPP nie ma segmentu `..` (przeglądarka i curl same
+   go zwijają).
+2. **Obrona w głąb w WAF-ie** — wyjątki po ścieżce na `REQUEST_FILENAME`
+   z `t:normalizePath`. Sprawdzone z wyłączonym strażnikiem nginksa: wszystkie
+   warianty z tabeli dostają wtedy 444 (blokada WAF-u), bo po normalizacji
+   ścieżka nie pasuje już do wyjątku.
+
+Pilnuje tego sekcja „SEGMENT .. W SUROWEJ SCIEZCE” w `make test-waf`
+(`curl --path-as-is` — bez tej flagi curl sam zwija `..` i test niczego nie
+sprawdza).
+
 ## Reguły wychodzące — inspekcja ciała odpowiedzi {#reguly-wychodzace}
 
 Poza regułami sprawdzającymi **żądanie** CRS ma rodzinę `RESPONSE-95x`, która
@@ -343,9 +404,9 @@ stronie Grafany.
     z `Cannot redeclare class` / `Stack trace:` nadal daje `953100` + `959100`.
 
     Zmieniły się więc **dane upstreamu, nie nasza konfiguracja**:
-    `owasp/modsecurity-crs:nginx` to tag pływający (patrz „Obraz CRS to tag
-    pływający" w [Konfiguracji](#konfiguracja)), a wraz z przebudową obrazu
-    przyjeżdżają nowe pliki `*.data`. Ten sam mechanizm zaskoczył nas już przy
+    `owasp/modsecurity-crs:nginx` był wtedy tagiem pływającym (dziś tag jest
+    przypięty — patrz [Konfiguracja](#konfiguracja)), a wraz z przebudową
+    obrazu przyjeżdżają nowe pliki `*.data`. Ten sam mechanizm zaskoczył nas już przy
     regule `920430` (2026-08-05).
 
     **Wniosek dla wykluczeń:** nie zawężaj ich do jednego zaobserwowanego

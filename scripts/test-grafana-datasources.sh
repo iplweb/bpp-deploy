@@ -179,8 +179,22 @@ assert_file_not_contains "$TEST_ROOT/gen.log" "envsubst" "log nie wspomina o env
 if [ -f "$OUT" ]; then
     assert_file_contains "$OUT" "url: dbserver:5432" "host + domyslny port 5432"
     assert_file_contains "$OUT" "database: bpp_produkcja" "nazwa bazy"
-    assert_file_contains "$OUT" "password: monitor&secret/x" "haslo z metaznakami seda"
-    assert_file_not_contains "$OUT" '${DJANGO_BPP' "brak nierozwinietych placeholderow"
+    # Haslo bpp_monitor zostaje placeholderem — Grafana podstawia je ze
+    # swojego srodowiska, w pliku na dysku nie ma sekretu.
+    # shellcheck disable=SC2016  # literal placeholdera, nie rozwijac
+    assert_file_contains "$OUT" 'password: ${DJANGO_BPP_PG_MONITOR_PASSWORD}' "haslo bpp_monitor jako placeholder dla Grafany"
+    assert_file_not_contains "$OUT" "monitor&secret/x" "wartosc hasla bpp_monitor NIE trafia do pliku"
+    # shellcheck disable=SC2016
+    if grep -v 'DJANGO_BPP_PG_MONITOR_PASSWORD' "$OUT" | grep -qF '${DJANGO_BPP'; then
+        fail "nierozwiniete placeholdery poza haslem bpp_monitor"
+    else
+        pass "brak nierozwinietych placeholderow poza haslem bpp_monitor"
+    fi
+    # Grafana dostaje zmienna, ktora rozwija w provisioningu.
+    # shellcheck disable=SC2016
+    assert_file_contains "$REPO_DIR/docker-compose.monitoring.yml" \
+        'DJANGO_BPP_PG_MONITOR_PASSWORD=${DJANGO_BPP_PG_MONITOR_PASSWORD:-}' \
+        "compose przekazuje Grafanie haslo bpp_monitor (rozwijane w provisioningu)"
 else
     fail "nie powstal $OUT"
 fi

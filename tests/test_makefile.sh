@@ -808,6 +808,274 @@ test_external_sentinel_logs_in() {
 }
 
 # ============================================================
+# TEST 11f2: segmentacja sieci Dockera (docs/architektura/sieci.md)
+# ============================================================
+# Sprawdzamy WYRENDEROWANY compose (`docker compose config`), nie zrodlo YAML:
+# liczy sie to, w jakich sieciach kontener NAPRAWDE wyladuje. Glowne
+# niezmienniki:
+#   - GROBID i html2docx (parsuja pliki od anonimow) tylko w `sidecary` —
+#     bez Redisa, bazy, paneli i internetu,
+#   - Redis i lokalna baza tylko w `dane` (internal) — webserver ich nie widzi,
+#   - webserver w `panele` ze STALYM adresem, ktory jest jedynym adresem na
+#     GF_AUTH_PROXY_WHITELIST Grafany (inaczej kazdy kontener moglby podac
+#     X-WEBAUTH-USER: admin), a Grafana bez logowania haslem.
+_svc_sieci() {  # SERWIS PLIK_CONFIG -> posortowane nazwy sieci w jednej linii
+    svc_block "$1" "$2" \
+        | awk '/^    networks:$/ {inb=1; next} inb && /^    [a-z]/ {exit} inb && /^      [a-z][a-z-]*:/ {sub(/^ +/, ""); sub(/:.*/, ""); print}' \
+        | sort | tr '\n' ' ' | sed 's/ $//'
+}
+
+test_compose_network_segmentation() {
+    yellow "=== Test 11f2: segmentacja sieci (sidecary / dane / panele) ==="
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        skip_or_fail "docker niedostepny — pomijam render compose config"
+        return
+    fi
+
+    local cfg out f
+    cfg=$(mktemp -d)
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\n' "$cfg" > "$cfg/.env"
+    f="$cfg/config.yml"
+    if ! (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES=grobid,html2docx \
+            docker compose -p bpp-compose-test config >"$f" 2>"$cfg/stderr.txt"); then
+        fail "compose config nie wyrenderowal sie ($(tail -1 "$cfg/stderr.txt"))"
+        rm_rf_root "$cfg"; return
+    fi
+
+    local para svc oczek jest
+    for para in "grobid=sidecary" "html2docx=sidecary" "redis=dane" "dbserver=dane" \
+                "webserver=default panele" "appserver=dane default motyw-kompilator sidecary" \
+                "workerserver=dane default sidecary" "authserver=dane default" \
+                "celerybeat=dane default" "denorm-queue=dane default" \
+                "flower=dane panele" "grafana=dane panele" "netdata=dane panele" \
+                "dozzle=panele" "loki=panele" "alloy=panele"; do
+        svc="${para%%=*}"; oczek="${para#*=}"
+        jest="$(_svc_sieci "$svc" "$f")"
+        if [ "$jest" = "$oczek" ]; then
+            pass "sieci: $svc -> $oczek"
+        else
+            fail "sieci: $svc w '$jest' (oczekiwane '$oczek')"
+        fi
+    done
+
+    # Sieci wewnetrzne naprawde sa `internal` (bez wyjscia do internetu).
+    local sieci
+    sieci="$(awk '/^networks:$/ {inb=1; next} inb && /^[a-z]/ {exit} inb' "$f")"
+    for svc in dane sidecary motyw-kompilator; do
+        if printf '%s\n' "$sieci" | awk -v s="^  $svc:" '$0 ~ s {inb=1; next} inb && /^  [a-z]/ {exit} inb' \
+                | grep -q 'internal: true'; then
+            pass "siec $svc jest internal"
+        else
+            fail "siec $svc NIE jest internal"
+        fi
+    done
+
+    # Whitelist Grafany == staly adres webservera w `panele`.
+    local ip_web whitelist
+    ip_web="$(svc_block webserver "$f" | awk '/ipv4_address:/ {print $2}')"
+    whitelist="$(svc_block grafana "$f" | awk -F': ' '/GF_AUTH_PROXY_WHITELIST:/ {print $2}')"
+    if [ -n "$ip_web" ] && [ "$ip_web" = "$whitelist" ]; then
+        pass "Grafana przyjmuje X-WEBAUTH-USER tylko od webservera ($ip_web)"
+    else
+        fail "GF_AUTH_PROXY_WHITELIST='$whitelist' != adres webservera '$ip_web'"
+    fi
+    assert_svc_contains "Grafana: bez Basic Auth (konto admin/admin z obrazu)" \
+        'GF_AUTH_BASIC_ENABLED: "false"' "$(svc_block grafana "$f")"
+    assert_svc_contains "Grafana: bez formularza logowania" \
+        'GF_AUTH_DISABLE_LOGIN_FORM: "true"' "$(svc_block grafana "$f")"
+    # Staly adres musi lezec POZA pula dynamiczna, inaczej inny kontener
+    # moglby go zajac przed webserverem.
+    if printf '%s\n' "$sieci" | grep -q "ip_range: ${ip_web%.*}.128/25"; then
+        pass "panele: pula dynamiczna .128/25, staly adres webservera poza nia"
+    else
+        fail "panele: brak ip_range ${ip_web%.*}.128/25"
+    fi
+
+    # Podsiec paneli konfigurowalna z .env (kolizja z siecia hosta).
+    printf 'BPP_SIEC_PANELE=10.99.7\n' >> "$cfg/.env"
+    out="$(cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" docker compose -p bpp-compose-test config 2>/dev/null)"
+    if printf '%s\n' "$out" | grep -q 'subnet: 10.99.7.0/24' \
+            && printf '%s\n' "$out" | grep -q 'GF_AUTH_PROXY_WHITELIST: 10.99.7.10' \
+            && printf '%s\n' "$out" | grep -q 'ipv4_address: 10.99.7.10'; then
+        pass "BPP_SIEC_PANELE przestawia podsiec, adres webservera i whitelist razem"
+    else
+        fail "BPP_SIEC_PANELE nie przestawil wszystkich trzech miejsc"
+    fi
+
+    # Baza zewnetrzna: wartownik w `default` (wyjscie na zewnatrz), nie w `dane`.
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nDJANGO_BPP_DB_HOST=baza.example\n' "$cfg" > "$cfg/.env"
+    if (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" BPP_DATABASE_COMPOSE=docker-compose.database.external.yml \
+            docker compose -p bpp-compose-test config >"$f" 2>/dev/null); then
+        jest="$(_svc_sieci dbserver "$f")"
+        [ "$jest" = "default" ] && pass "external: wartownik w sieci default" \
+            || fail "external: wartownik w '$jest' (oczekiwane default — dane jest internal)"
+    else
+        fail "compose config (external) nie wyrenderowal sie"
+    fi
+    rm_rf_root "$cfg"
+}
+
+# ============================================================
+# TEST 11f3: webserver bez sekretow z .env, jawna lista zmiennych
+# ============================================================
+# Webserver parsuje ruch z internetu — nie dostaje calego .env (SECRET_KEY,
+# haslo bazy). Ale skrypty startowe (defaults/webserver/*.sh) czytaja
+# zmienne z .env: kazda z nich MUSI byc na liscie `environment:` webservera,
+# inaczej po cichu dziala wartosc domyslna (np. limity ruchu operatora
+# przestaja dzialac po aktualizacji). Lista zmiennych brana z kodu skryptow.
+test_webserver_env_explicit() {
+    yellow "=== Test 11f3: webserver — jawna lista zmiennych zamiast env_file ==="
+    local infra="$REPO_DIR/docker-compose.infrastructure.yml" blok v brak=0
+    blok="$(svc_block webserver "$infra")"
+    if printf '%s\n' "$blok" | grep -q 'env_file'; then
+        fail "webserver znow ma env_file (caly .env z sekretami w kontenerze z internetu)"
+    else
+        pass "webserver bez env_file"
+    fi
+    for v in $( { grep -ohE '\$\{?(DJANGO_BPP|BPP|ZGLOS)_[A-Z0-9_]+' "$REPO_DIR"/defaults/webserver/*.sh \
+                    | sed 's/^\${\{0,1\}//'
+                  grep -ohE 'liczba_lub_domyslna [A-Z][A-Z0-9_]+' "$REPO_DIR"/defaults/webserver/*.sh \
+                    | awk '{print $2}'; } \
+                | grep -vxE 'BPP_LIMITS_OUT_DIR|BPP_NGINX_CONF_ROOT|BPP_CONFIGS_DIR|NAZWA|VAR' | sort -u); do
+        if printf '%s\n' "$blok" | grep -qE "^      ${v}:"; then
+            :
+        else
+            fail "webserver: $v czytana przez defaults/webserver/*.sh, a brak jej w environment"
+            brak=$((brak + 1))
+        fi
+    done
+    [ "$brak" -eq 0 ] && pass "webserver: wszystkie zmienne skryptow startowych sa w environment"
+
+    # Inne serwisy, ktorym .env nie jest potrzebny.
+    local app="$REPO_DIR/docker-compose.application.yml" wrk="$REPO_DIR/docker-compose.workers.yml" s
+    for s in ofelia certbot; do
+        if svc_block "$s" "$app" | grep -q 'env_file'; then
+            fail "$s znow ma env_file"
+        else
+            pass "$s bez env_file"
+        fi
+    done
+    if svc_block flower "$wrk" | grep -q 'env_file'; then
+        fail "flower znow ma env_file"
+    else
+        pass "flower bez env_file"
+    fi
+}
+
+# ============================================================
+# TEST 11f4: haslo Redisa jako opt-in (DJANGO_BPP_REDIS_PASSWORD)
+# ============================================================
+# Puste = Redis bez hasla, Flower z URL-em bez hasla (stare instalacje po
+# `git pull && make up` bez zmian w .env). Ustawione = redis-server dostaje
+# requirepass przez STDIN (nie argv — `ps` na hoscie), Flower `redis://:H@`.
+test_redis_password_optin() {
+    yellow "=== Test 11f4: haslo Redisa (opt-in) ==="
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        skip_or_fail "docker niedostepny — pomijam render compose config"
+        return
+    fi
+    local cfg f url
+    cfg=$(mktemp -d); f="$cfg/config.yml"
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\n' "$cfg" > "$cfg/.env"
+    (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" docker compose -p bpp-compose-test config >"$f" 2>/dev/null)
+    url="$(svc_block flower "$f" | awk -F': ' '/CELERY_BROKER_URL:/ {print $2}')"
+    [ "$url" = "redis://redis:6379/1" ] && pass "bez hasla: Flower redis://redis:6379/1" \
+        || fail "bez hasla: Flower '$url'"
+    assert_svc_contains "bez hasla: REDISCLI_AUTH puste" 'REDISCLI_AUTH: ""' "$(svc_block redis "$f")"
+
+    printf 'DJANGO_BPP_REDIS_PASSWORD=0123abcd\n' >> "$cfg/.env"
+    (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" docker compose -p bpp-compose-test config >"$f" 2>/dev/null)
+    url="$(svc_block flower "$f" | awk -F': ' '/CELERY_BROKER_URL:/ {print $2}')"
+    [ "$url" = "redis://:0123abcd@redis:6379/1" ] && pass "z haslem: Flower redis://:H@redis:6379/1" \
+        || fail "z haslem: Flower '$url'"
+    local r
+    r="$(svc_block redis "$f")"
+    assert_svc_contains "z haslem: REDISCLI_AUTH w srodowisku redisa" 'REDISCLI_AUTH: 0123abcd' "$r"
+    if printf '%s\n' "$r" | grep -q -- '--requirepass'; then
+        fail "haslo Redisa w argv (--requirepass) — widoczne w ps na hoscie"
+    else
+        pass "haslo Redisa nie w argv (requirepass przez stdin)"
+    fi
+    # shellcheck disable=SC2016  # literal z compose config
+    assert_svc_contains "redis-server czyta konfiguracje ze stdin" 'redis-server - --maxmemory' "$r"
+    # Zrodlo, nie render: compose config zawija dluga linie YAML-a.
+    assert_svc_contains "healthcheck sprawdza PONG (NOAUTH tez daje rc=0)" 'grep -q PONG' \
+        "$(svc_block redis "$REPO_DIR/docker-compose.infrastructure.yml")"
+    # Obraz redisa w compose musi zostac w formie, ktora parsuje restore-server.sh.
+    if grep -qE '^    image: redis:[0-9.]+$' "$REPO_DIR/docker-compose.infrastructure.yml"; then
+        pass "image: redis:X.Y.Z (restore-server.sh grepuje te linie)"
+    else
+        fail "linia image redisa zmienila forme — restore-server.sh jej nie znajdzie"
+    fi
+    if grep -q 'DJANGO_BPP_REDIS_PASSWORD=' "$REPO_DIR/scripts/lib-shadow.sh"; then
+        pass "shadow-app zeruje haslo Redisa (shadow-redis jest bez hasla)"
+    else
+        fail "lib-shadow.sh nie zeruje DJANGO_BPP_REDIS_PASSWORD — shadow dostalby NOAUTH"
+    fi
+    rm_rf_root "$cfg"
+}
+
+# ============================================================
+# TEST 11f5: mapa Upgrade i strazniki nginksa (render na hoscie)
+# ============================================================
+# Zwolnienie z limitu rownoleglosci tylko dla `Upgrade: websocket`
+# (dawniej `~.` = kazdy naglowek Upgrade omijal limit). Zachowanie na zywym
+# nginksie sprawdza scripts/test-nginx-limits.sh; tu szybki straznik tekstu.
+test_nginx_upgrade_map_and_guards() {
+    yellow "=== Test 11f5: mapa Upgrade, straznik .., limity ciala ==="
+    local d out loc="$REPO_DIR/defaults/webserver/_bpp-locations.conf"
+    d="$(mktemp -d)"
+    BPP_LIMITS_OUT_DIR="$d" sh "$REPO_DIR/defaults/webserver/25-render-bpp-limits.sh" >/dev/null 2>&1
+    out="$(cat "$d/05-bpp-global-limits.conf" 2>/dev/null)"
+    if printf '%s\n' "$out" | grep -qE '^ +~\*\^websocket\$ +"";$'; then
+        pass "mapa Upgrade: zwolnienie tylko dla websocket (bez wzgledu na wielkosc liter)"
+    else
+        fail "mapa Upgrade bez '~*^websocket\$ \"\"':\n$out"
+    fi
+    if printf '%s\n' "$out" | grep -qE '^ +~\. +"";$'; then
+        fail "mapa Upgrade znow zwalnia KAZDY naglowek Upgrade (~.)"
+    else
+        pass "mapa Upgrade bez ogolnego ~."
+    fi
+    for f in bpp-body-default.inc bpp-body-duze.inc bpp-body-zgloszenia.inc; do
+        [ -f "$d/$f" ] && pass "25-render tworzy $f" || fail "25-render nie stworzyl $f"
+    done
+    rm -rf "$d"
+
+    # shellcheck disable=SC2016  # wzorzec, nie zmienna
+    if grep -qE '^if \(\$request_uri ~\* ".*%2e.*"\) \{$' "$loc" \
+            && grep -A1 -E '^if \(\$request_uri' "$loc" | grep -q 'return 400;'; then
+        pass "_bpp-locations.conf: segment .. w surowym URI -> 400 (kontekst server)"
+    else
+        fail "_bpp-locations.conf: brak straznika segmentu .. (obejscie wyjatkow WAF)"
+    fi
+    if grep -qE '^include /etc/nginx/conf.d/bpp-body-default.inc;$' "$loc"; then
+        pass "domyslny client_max_body_size dla calego serwera"
+    else
+        fail "brak include bpp-body-default.inc w kontekscie server"
+    fi
+    if grep -qE '^[[:space:]]*client_max_body_size' "$REPO_DIR/defaults/webserver/vhost.conf.template"; then
+        fail "vhost.conf.template znow ma client_max_body_size dla calego serwisu"
+    else
+        pass "vhost.conf.template bez globalnego client_max_body_size"
+    fi
+    awk '/^location \/zglos_publikacje\/ \{/ {inb=1} inb && /^\}/ {exit} inb' "$loc" \
+        | grep -q 'bpp-body-zgloszenia.inc' \
+        && pass "/zglos_publikacje/ (anonimy) z wlasnym limitem ciala" \
+        || fail "/zglos_publikacje/ bez bpp-body-zgloszenia.inc"
+    # Wyjatki sciezkowe WAF nie moga wrocic na surowe REQUEST_URI (obejscie przez ..).
+    local ms="$REPO_DIR/defaults/webserver/modsecurity-override.conf.template" id
+    for id in 10002 10003 10004 10006 10007; do
+        if grep -B1 "\"id:$id," "$ms" | grep -q '^SecRule REQUEST_FILENAME' \
+                && grep -A6 "\"id:$id," "$ms" | grep -q 't:normalizePath'; then
+            pass "WAF $id: REQUEST_FILENAME + t:normalizePath"
+        else
+            fail "WAF $id: wyjatek po sciezce bez REQUEST_FILENAME/t:normalizePath"
+        fi
+    done
+}
+
+# ============================================================
 # TEST 11g: nocny restart Ofelii trafia w sygnal, ktory PID 1 obsluguje
 # ============================================================
 # PID 1 w kontenerze ignoruje sygnaly bez handlera. denorm-queue to goly
@@ -2533,10 +2801,50 @@ test_config_check_email_url() {
     fi
 
     sed -i.bak 's|^EMAIL_URL=.*|EMAIL_URL=smtp+tls://smtp-relay.gmail.com:587|' "$cfg/.env"
-    if BPP_CONFIGS_DIR="$cfg" bash "$sc" --check >/dev/null 2>&1; then
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
         pass "email: poprawny EMAIL_URL przechodzi"
     else
         fail "email: config-check odrzucil poprawny EMAIL_URL"
+    fi
+    _diag_nie_ma "email: smtp+tls bez ostrzezenia o szyfrowaniu" 'BEZ szyfrowania' "$out"
+
+    # smtp:// bez TLS do zewnetrznego serwera: OSTRZEZENIE (relay w sieci
+    # uczelni bywa swiadomym wyborem), nie blad — i bez hasla na ekranie.
+    sed -i.bak 's|^EMAIL_URL=.*|EMAIL_URL=smtp://uzytkownik:tajne@smtp.example.pl:25|' "$cfg/.env"
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
+        pass "email: smtp:// bez TLS nie blokuje"
+    else
+        fail "email: smtp:// bez TLS potraktowany jak blad"
+    fi
+    _diag_ma "email: ostrzezenie o poczcie bez szyfrowania" 'BEZ szyfrowania' "$out"
+    _diag_nie_ma "email: haslo SMTP nie wycieka w ostrzezeniu" 'tajne' "$out"
+    rm -rf "$cfg"
+}
+
+# DJANGO_BPP_REDIS_PASSWORD (opt-in) trafia do URL-a brokera Flowera
+# (redis://:HASLO@redis:6379/1) — znaki niebezpieczne w URL-u rozbilyby go.
+test_config_check_redis_password() {
+    yellow "=== Test: config-check — haslo Redisa bezpieczne w URL-u ==="
+    local cfg out sc="$REPO_DIR/scripts/configure.sh"
+    cfg="$(mktemp -d)"
+    printf 'DJANGO_BPP_ADMIN_EMAIL=a@b.pl\nEMAIL_URL=smtp+tls://smtp.example.pl:587\n' > "$cfg/.env"
+    if BPP_CONFIGS_DIR="$cfg" bash "$sc" --check >/dev/null 2>&1; then
+        pass "redis: brak hasla (domyslnie) przechodzi"
+    else
+        fail "redis: brak hasla odrzucony"
+    fi
+    printf 'DJANGO_BPP_REDIS_PASSWORD=0123abcdef\n' >> "$cfg/.env"
+    if BPP_CONFIGS_DIR="$cfg" bash "$sc" --check >/dev/null 2>&1; then
+        pass "redis: haslo hex przechodzi"
+    else
+        fail "redis: haslo hex odrzucone"
+    fi
+    sed -i.bak 's|^DJANGO_BPP_REDIS_PASSWORD=.*|DJANGO_BPP_REDIS_PASSWORD=ab/cd@ef|' "$cfg/.env"
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
+        fail "redis: haslo z / i @ przepuszczone (rozbije redis://)"
+    else
+        _diag_ma "redis: zle znaki nazwane wprost" 'DJANGO_BPP_REDIS_PASSWORD: niedozwolone znaki' "$out"
+        _diag_nie_ma "redis: haslo nie wycieka na ekran" 'ab/cd@ef' "$out"
     fi
     rm -rf "$cfg"
 }
@@ -4611,6 +4919,11 @@ test_diag_db_commands
 test_configure_rate_limits
 test_configure_registry
 test_config_check_email_url
+test_config_check_redis_password
+test_compose_network_segmentation
+test_webserver_env_explicit
+test_redis_password_optin
+test_nginx_upgrade_map_and_guards
 test_ostrzezenie_polityki_hasel
 test_ostrzezenie_po_pgbouncerze
 test_config_backup_script

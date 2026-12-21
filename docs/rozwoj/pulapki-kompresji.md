@@ -119,9 +119,9 @@ całe `/etc/nginx/` jako **generowane**, nie jako stan.
 Prawdziwy koszt nie leży w Dockerfile (~25 linii), tylko w utrzymaniu:
 
 - **Sprzężenie wersji jest twarde i kładzie serwis.** Moduł ma wpisane
-  `1030004`; podbicie nginksa w obrazie bazowym → nginx nie wstaje. A tag
-  `owasp/modsecurity-crs:nginx` jest **pływający** (patrz komentarz
-  w `docker-compose.infrastructure.yml`) — upstream może to zrobić cicho.
+  `1030004`; podbicie nginksa w obrazie bazowym → nginx nie wstaje. Tag
+  obrazu CRS jest dziś przypięty, ale każde jego podbicie (np. po CVE)
+  zmienia nginksa pod modułem — upstream wydaje nowe obrazy często.
 - **Model wdrożenia zmienia się z „pull" na „build"** — albo kompilacja na
   każdym hoście, albo szósty publikowany obraz w `DOCKER_VERSION`
   i `lib-docker-versions.sh`.

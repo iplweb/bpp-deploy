@@ -116,6 +116,7 @@ nav:
       - Dashboardy Grafany: monitoring/dashboardy-grafany.md
   - Architektura:
       - Usługi i przepływ danych: architektura/uslugi.md
+      - Sieci Dockera: architektura/sieci.md
       - Rate limiting (nginx): architektura/rate-limiting.md
       - Utwardzenie brzegu (nginx): architektura/utwardzenie-brzegu.md
       - WAF (ModSecurity + OWASP CRS): architektura/waf.md

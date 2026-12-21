@@ -185,6 +185,13 @@ parse-time export make'a, więc świeżo wygenerowane `DJANGO_BPP_PG_MONITOR_PAS
 jest renderowane jako puste przy pierwszym `make up`) jest plikiem żywym; `.tpl` to jego
 źródło.
 
+**Hasła `bpp_monitor` nie ma w `datasources.yaml`.** Skrypt zostawia w pliku
+dosłowne `${DJANGO_BPP_PG_MONITOR_PASSWORD}`, a Grafana podstawia je przy
+provisioningu ze **swojego środowiska** (`docker-compose.monitoring.yml`
+przekazuje jej tę jedną zmienną). Pliku nie da się zamknąć na `0600` — to
+bind-mount, a Grafana działa jako uid 472 i nie przeczytałaby pliku operatora —
+więc rozwiązaniem jest brak sekretu w pliku, a nie uprawnienia.
+
 Dashboardy usunięte z `defaults/` są zostawiane na miejscu (nie kasowane); dashboardy
 tworzone w UI Grafany żyją w jej bazie i nie są ruszane.
 
@@ -448,6 +455,21 @@ przecinku), gdy realm trzyma adres instytucjonalny gdzie indziej.
     adresem, konto aktywne i brak tożsamości w tym samym realmie (konta związanego już
     z innym `sub` nie da się przejąć).
 
+!!! danger "`GRACE_BIND_PRIVILEGED` włączaj na czas migracji kont, nie na stałe"
+    Dopóki flaga jest włączona, **przejęcie konta administratora BPP sprowadza się
+    do zalogowania się do Keycloaka z jego adresem e-mail**. Wystarczy, że w realmie
+    da się:
+
+    - założyć konto samemu (self-registration),
+    - zmienić sobie adres w profilu Keycloaka (zamiast tylko w katalogu LDAP),
+    - albo zalogować się przez zewnętrznego dostawcę tożsamości (Google, inny realm),
+      który przyniesie dowolny adres z zaufanej domeny,
+
+    a pierwsze logowanie dowiąże konto z `is_staff` i tokenem PBN do obcej osoby.
+    Zalecenie: włącz na dzień–dwa, kiedy administratorzy logują się pierwszy raz
+    przez SSO, potem usuń zmienną i `make up`. Sprawdź z działem IT wszystkie trzy
+    punkty wyżej, zanim ją włączysz.
+
 !!! danger "Nie „naprawiaj" tego czyszczeniem adresu e-mail"
     Skasowanie adresu na istniejącym koncie faktycznie usuwa kolizję — i tworzy **drugie,
     puste konto**, a to prawdziwe, z uprawnieniami i powiązanym autorem, zostaje
@@ -479,11 +501,15 @@ Sam krok 1 podnosi kontener, ale nikt do niego nie zagląda; sam krok 2 kieruje
 Django pod adres, którego nie ma. Brak `DJANGO_BPP_HTML2DOCX_URL` to **miękka
 degradacja** — fallback jest po prostu wyłączony, nic się nie wywraca.
 
-Sidecar nie ma publikowanego portu (żyje tylko w sieci projektu, jako
-`html2docx:3030`) ani `docker.sock` — poprzednia implementacja uruchamiała
-konwersję przez `docker run` z gniazda Dockera podmontowanego do appservera i to
-właśnie zdjęcie tego gniazda było celem zmiany. Obraz wersjonuje się niezależnie
-od `DOCKER_VERSION` — pin przez `HTML2DOCX_VERSION`.
+Sidecar nie ma publikowanego portu (żyje tylko w wewnętrznej sieci `sidecary`,
+jako `html2docx:3030`, widoczny wyłącznie dla appservera i workerservera —
+[Sieci](../architektura/sieci.md)) ani `docker.sock` — poprzednia implementacja
+uruchamiała konwersję przez `docker run` z gniazda Dockera podmontowanego do
+appservera i to właśnie zdjęcie tego gniazda było celem zmiany. Obraz wersjonuje
+się niezależnie od `DOCKER_VERSION` — pin przez `HTML2DOCX_VERSION`. Domyślnie
+Compose używa `latest` przypiętego do digestu (build z 2026-07-24; tag `1.0.0`
+to starszy build), więc każdy host ma ten sam obraz. Własna wartość
+`HTML2DOCX_VERSION` (np. `1.0.0`) wygrywa.
 
 !!! info "Stara flaga `DJANGO_BPP_ENABLE_HTML2DOCX_IMAGE` jest martwa"
     Do lipca 2026 fallback włączała flaga `DJANGO_BPP_ENABLE_HTML2DOCX_IMAGE=true`,
@@ -577,8 +603,11 @@ Szczegóły kontenera:
   (`docker/grobid/grobid.yaml`) — przy zmianie wersji obrazu porównaj go
   z domyślną konfiguracją nowego obrazu,
 - sterta Javy mała (`-Xmx512m`) — modele siedzą w pamięci natywnej, poza stertą,
-- bez publikowanego portu (tylko sieć projektu, `grobid:8070`); GROBID nie
-  łączy się z internetem — dane z CrossRef dociąga BPP.
+- bez publikowanego portu, tylko w wewnętrznej sieci `sidecary` (`grobid:8070`,
+  widoczny wyłącznie dla appservera i workerservera — [Sieci](../architektura/sieci.md));
+  GROBID nie łączy się z internetem (sieć nie ma wyjścia) — dane z CrossRef
+  dociąga BPP. GROBID parsuje PDF-y także od anonimów (formularz zgłoszeń),
+  więc nie widzi Redisa, bazy ani paneli.
 
 ## Kompilator motywów — serwis `motyw-kompilator`
 

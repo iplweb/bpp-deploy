@@ -82,6 +82,13 @@ Compose'owe `profiles:` trzymają te usługi poza domyślnym `docker compose up`
   push na ntfy.sh przy alertach.
 - **Auth**: nginx → authserver → proxy do Grafany/Dozzle.
 
+## Sieci
+
+Kontenery są w kilku sieciach Dockera (`default`, `dane`, `sidecary`, `panele`,
+`motyw-kompilator`): Redis i baza są widoczne tylko dla swoich klientów,
+GROBID i html2docx tylko dla appservera i workerservera, a panele tylko dla
+webservera. Mapa i uzasadnienie: [Sieci Dockera](sieci.md).
+
 ## Zależności startu
 
 - `appserver` startuje przed workerami (obsługuje migracje); workery zależą od
