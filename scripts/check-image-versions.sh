@@ -18,7 +18,7 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # Minor bump (16.13->16.14) zrob recznie; major bump idzie przez 'make upgrade-postgres'.
 mapfile -t IMAGES < <(
     grep -h 'image:' "$REPO_DIR"/docker-compose.*.yml \
-        | sed 's/.*image: *//' \
+        | sed 's/.*image: *//; s/@sha256:[0-9a-f]*//' \
         | sed 's/\$\{DOCKER_VERSION:-latest\}/latest/' \
         | sort -u \
         | grep -v 'iplweb/'

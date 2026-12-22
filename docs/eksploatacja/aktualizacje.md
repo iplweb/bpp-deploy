@@ -17,7 +17,11 @@ konsekwencje:
   wersję, do której należałoby wrócić.
 
 Obrazy spoza rodziny iplweb (nginx, redis, grafana, netdata, …) są przypięte
-na sztywno w plikach compose i nie podlegają temu mechanizmowi; PostgreSQL ma
+na sztywno w plikach compose, w większości razem z sumą (`tag@sha256:…`):
+podmiana tagu u wydawcy nic nie zmienia na serwerze, także przy auto-update.
+Podbicie wersji = nowy tag **i** nowa suma w jednym commicie
+(`docker buildx imagetools inspect <obraz>:<tag>` podaje `Digest`). Bez sumy
+zostały PostgreSQL, Redis i certbot. PostgreSQL ma
 własną zmienną `DJANGO_BPP_POSTGRESQL_VERSION`
 ([PostgreSQL — wersje i upgrade](../konfiguracja/postgresql.md)).
 

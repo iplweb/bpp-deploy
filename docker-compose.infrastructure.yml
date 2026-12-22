@@ -48,7 +48,7 @@ services:
   #
   # Ten sam obraz co webserver — zero dodatkowego pobierania (warstwy wspoldzielone).
   webserver-init:
-    image: owasp/modsecurity-crs:4.31.0-nginx-202612200312
+    image: owasp/modsecurity-crs:4.31.0-nginx-202612200312@sha256:254e73f5add9a16a8a18b170da893bf7604619a0ef1bf4156f9c0a20c42cbcfd
     user: "0:0"
     # Jednorazowy: ma sie wykonac i skonczyc. `restart: unless-stopped` (jak reszta
     # serwisow w tym pliku) zapetlilby go w nieskonczonosc.
@@ -117,7 +117,7 @@ services:
     # stac w webserver-init (wspolne warstwy) — test-waf.sh i
     # test-nginx-limits.sh czytaja go z tego pliku. Aktualizacja CRS = zmiana
     # tagu w obu miejscach + zielony `make test-waf`.
-    image: owasp/modsecurity-crs:4.31.0-nginx-202612200312
+    image: owasp/modsecurity-crs:4.31.0-nginx-202612200312@sha256:254e73f5add9a16a8a18b170da893bf7604619a0ef1bf4156f9c0a20c42cbcfd
     restart: unless-stopped
     logging: *default-logging
     # BEZ `env_file: .env`. Webserver parsuje ruch z internetu, a .env niesie
@@ -295,8 +295,10 @@ services:
       timeout: 5s
       retries: 3
     volumes:
-      - staticfiles:/var/www/html/staticroot
-      - media:/mediaroot
+      # :ro — nginx tylko czyta. Bez tego przejety nginx moglby podmienic JS
+      # w /static/, ktory wykona sie w przegladarce administratora.
+      - staticfiles:/var/www/html/staticroot:ro
+      - media:/mediaroot:ro
       - ${BPP_CONFIGS_DIR}/ssl:/etc/ssl/private:ro
       # Let's Encrypt: certyfikaty zarzadzane przez kontener certbot (bind do
       # $BPP_CONFIGS_DIR/letsencrypt). Mountowane RW - nginx czyta certy oraz

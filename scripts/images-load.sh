@@ -57,6 +57,7 @@ echo "docker load -i $ARCH ..."
 docker load -i "$ARCH"
 
 BLEDY=0
+Z_SUMA=""
 while IFS='|' read -r typ ref save_ref id warstwy _dig wersja uslugi; do
     [ "$typ" = obraz ] || continue
     jest="$(docker image inspect --format '{{.Id}}' "$save_ref" 2>/dev/null || true)"
@@ -70,6 +71,13 @@ while IFS='|' read -r typ ref save_ref id warstwy _dig wersja uslugi; do
             echo "  BLAD: $save_ref ma inna zawartosc niz w manifescie (id $jest, oczekiwane $id)" >&2
             BLEDY=$((BLEDY + 1)); continue
         fi
+    fi
+    # Ref z suma (`repo:tag@sha256:...`): Docker nie pozwala nadac takiej nazwy,
+    # wiec obraz dostaje samo `repo:tag`. Compose nadal szuka go po sumie
+    # i pobierze z rejestru; bez rejestru trzeba zdjac sume z compose.
+    if [ "$ref" != "${ref%%@*}" ]; then
+        Z_SUMA="$Z_SUMA ${ref%%@*}"
+        ref="${ref%%@*}"
     fi
     if [ "$save_ref" != "$ref" ]; then
         docker tag "$save_ref" "$ref"
@@ -90,3 +98,9 @@ if [ "$BLEDY" -gt 0 ]; then
     die "$BLEDY obraz(y) niezgodne z manifestem"
 fi
 echo "Wszystkie obrazy z manifestu wczytane i zgodne."
+if [ -n "$Z_SUMA" ]; then
+    echo
+    echo "UWAGA: te obrazy sa w docker-compose.*.yml przypiete suma @sha256, wiec"
+    echo "'make up' pobierze je z rejestru:$Z_SUMA"
+    echo "Gdy rejestr jest niedostepny, usun '@sha256:...' z ich linii image: (nazwy i tagi sa juz wczytane)."
+fi

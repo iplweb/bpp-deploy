@@ -319,7 +319,9 @@ Four rules → `444` (executable extensions, ~30 foreign-app prefixes, template 
 
 **Path-based exceptions use `REQUEST_FILENAME` + `t:none,t:normalizePath`, never raw `REQUEST_URI`** (10002, 10003, 10004, 10006, 10007; 10009/10018 got `t:normalizePath`). Raw `REQUEST_URI` lets `/grafana/../bpp/…` match `^/grafana` while nginx routes it to Django. Only `10001` (`@streq /healthz`) stays on `REQUEST_URI`. Verified with the nginx `..` guard removed: every bypass variant then gets 444 from the WAF.
 
-**CRS image is pinned** (`owasp/modsecurity-crs:4.31.0-nginx-202612200312`, in **both** `webserver-init` and `webserver`); `test-waf.sh`/`test-nginx-limits.sh` read the tag from compose (`WAF_TEST_IMAGE`/`LIMITS_TEST_IMAGE` override). Bumping it = edit both lines + green `make test-waf`.
+**CRS image is pinned** (`owasp/modsecurity-crs:4.31.0-nginx-202612200312`, in **both** `webserver-init` and `webserver`); `test-waf.sh`/`test-nginx-limits.sh` read the tag from compose (`WAF_TEST_IMAGE`/`LIMITS_TEST_IMAGE` override). Bumping it = edit both lines (tag **and** `@sha256`) + green `make test-waf`.
+
+**Third-party images carry `tag@sha256:…`** (guard: `test_obrazy_przypiete_suma`): a re-pushed upstream tag must not reach hosts through autoupdate's `compose pull`. Bump = new tag + new index digest (`docker buildx imagetools inspect`), in the same commit; `docker:28-cli` and `rclone` also in `Makefile`/`scripts/*restore*.sh`/`upgrade-postgres.sh`. Exceptions: `postgres` (version from `.env`), `redis` (parsed by `restore-server.sh`), `certbot` (ofelia label runs it by bare tag). `docker save` of such a ref drops the name, hence the temporary tag in `images-archive.sh`.
 
 **CRS tag bumps (formerly a floating tag): when `make test-waf` turns red after a pull, first check whether a *control* stopped blocking** because upstream fixed the FP it was built on (CRS 4.29 did that to `..`/930110, `; type`/932115, `[..] (..)`/933210; CRS 4.31 to `/api/v1/whoami/x/`/932260). Rebuild the control with a real attack from the same family — don't delete it, and don't read "FP case passes" as proof the exclusion works.
 

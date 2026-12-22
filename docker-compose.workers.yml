@@ -214,7 +214,7 @@ services:
       ofelia.job-exec.restart_self.command: "kill 1"
 
   flower:
-    image: mher/flower:2.0.1
+    image: mher/flower:2.0.1@sha256:51c3c3db5be343e6335e3dbca5348708932bbcca992df6a39f1dad91e3b340df
     restart: unless-stopped
     logging: *default-logging
     # BEZ env_file: Flower potrzebuje tylko adresu brokera i wlasnych FLOWER_*

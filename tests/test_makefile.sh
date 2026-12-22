@@ -2678,9 +2678,10 @@ test_helper_image() {
     # deployu. Obraz orkiestratora trzyma dzialajacy kontener, wiec zostaje -
     # ale tylko dopoki default jest TEN SAM we wszystkich miejscach.
     local defaults
-    defaults=$(grep -ohE 'docker:[0-9]+-cli' \
+    defaults=$(grep -ohE 'docker:[0-9]+-cli(@sha256:[0-9a-f]+)?' \
         "$REPO_DIR/docker-compose.backup.yml" "$REPO_DIR/Makefile" \
         "$REPO_DIR/scripts/restore.sh" "$REPO_DIR/scripts/upgrade-postgres.sh" \
+        "$REPO_DIR/scripts/restore-server.sh" \
         | sort -u | tr '\n' ' ')
     if [ "$(echo $defaults | wc -w)" -eq 1 ]; then
         pass "jeden default obrazu pomocniczego (compose/Makefile/skrypty): $defaults"
@@ -2696,6 +2697,47 @@ test_helper_image() {
             pass "$f nie uruchamia golego obrazu alpine"
         fi
     done
+}
+
+# Tag u wydawcy mozna podmienic, a autoupdate robi `compose pull` i wdraza kazda
+# zmiane. Dlatego obrazy spoza iplweb maja `tag@sha256:...`. Wyjatki sa JAWNE:
+#   postgres — wersja z .env (DJANGO_BPP_POSTGRESQL_VERSION), umami-db obok niej
+#   redis    — restore-server.sh i test-upgrade.sh czytaja `redis:X.Y.Z` z compose
+#   certbot  — ofelia (job-run) uruchamia go po samym tagu; suma w serwisie
+#              rozjechalaby oba obrazy
+test_obrazy_przypiete_suma() {
+    yellow "=== Test: obrazy innych firm przypiete suma sha256 ==="
+    local linia obraz zle="" n=0
+    while IFS= read -r linia; do
+        obraz="${linia#*image: }"
+        case "$obraz" in
+            iplweb/*|"&umami-image iplweb/"*|"*umami-image"|postgres:*|redis:*|certbot/certbot:*) continue ;;
+        esac
+        n=$((n + 1))
+        printf '%s' "$obraz" | grep -qE '@sha256:[0-9a-f]{64}\}?$' || zle="$zle $obraz"
+    done < <(grep -hE '^    image: ' "$REPO_DIR"/docker-compose*.yml)
+    if [ "$n" -ge 13 ] && [ -z "$zle" ]; then
+        pass "wszystkie obrazy innych firm ($n) maja @sha256"
+    else
+        fail "obrazy bez @sha256 (sprawdzonych: $n):$zle"
+    fi
+    if [ "$(grep -ohE 'rclone/rclone:[0-9.]+(@sha256:[0-9a-f]+)?' \
+            "$REPO_DIR/docker-compose.backup.yml" "$REPO_DIR/scripts/restore-server.sh" | sort -u | wc -l)" -eq 1 ]; then
+        pass "rclone: ten sam obraz w compose i restore-server.sh"
+    else
+        fail "rclone: rozjechane obrazy w compose i restore-server.sh"
+    fi
+    if [ "$(grep -hE '^    image: owasp/modsecurity-crs' "$REPO_DIR/docker-compose.infrastructure.yml" | sort -u | wc -l)" -eq 1 ]; then
+        pass "CRS: ten sam obraz w webserver-init i webserver"
+    else
+        fail "CRS: rozne obrazy w webserver-init i webserver"
+    fi
+    if grep -qF 'staticfiles:/var/www/html/staticroot:ro' "$REPO_DIR/docker-compose.infrastructure.yml" \
+            && grep -qF -- '- media:/mediaroot:ro' "$REPO_DIR/docker-compose.infrastructure.yml"; then
+        pass "webserver: statyki i media tylko do odczytu"
+    else
+        fail "webserver moze pisac do statykow albo mediow"
+    fi
 }
 
 test_backup_pg_image_retired() {
@@ -5039,6 +5081,7 @@ test_rclone_service_declared
 test_restart_policy_unless_stopped
 test_backup_pg_image_retired
 test_helper_image
+test_obrazy_przypiete_suma
 test_diag_db_commands
 test_configure_rate_limits
 test_configure_registry

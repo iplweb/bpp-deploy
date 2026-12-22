@@ -8,7 +8,7 @@ services:
 
   # Ofelia to taki cron...
   ofelia:
-    image: mcuadros/ofelia:0.3.21
+    image: mcuadros/ofelia:0.3.21@sha256:f6325d43543b27ff55f527b9a6fd2700da16d8ae56ec838ce3612d3c412ae1ef
     restart: unless-stopped
     logging: *default-logging
     # BEZ env_file: Ofelia nie czyta niczego z .env w czasie dzialania.
@@ -47,7 +47,7 @@ services:
     # Krytyczne dla workerow Celery, ktore moga utknac w reconnect loop po
     # zerwanym connection do brokera (proces zyje, healthcheck `celery inspect
     # ping` falluje - bez autohealu czeka na rece administratora).
-    image: willfarrell/autoheal:1.2.0
+    image: willfarrell/autoheal:1.2.0@sha256:31f580ef0279eaced5b38d631b08c474d70d8403c1c2fdd6ddcf2e879d5f3f7c
     restart: unless-stopped
     logging: *default-logging
     environment:
@@ -281,7 +281,7 @@ services:
   # dawac dostepu do Redisa (kolejka Celery, cache z pickle), bazy ani paneli.
   # Wolaja go appserver i workerserver (importer publikacji w Celery).
   grobid:
-    image: grobid/grobid:${GROBID_VERSION:-0.9.1-crf}
+    image: grobid/grobid:${GROBID_VERSION:-0.9.1-crf@sha256:223957791ac2bbe48609dcc58a689b16b60baeae13a8734ef440ae6bfb38f4cd}
     profiles: ['grobid']
     restart: unless-stopped
     networks:
@@ -326,7 +326,7 @@ services:
   # wtedy tylko czeka (healthcheck przechodzi), `make up --wait` sie nie
   # zatrzymuje.
   motyw-kompilator:
-    image: node:22-alpine
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
     command:
       - sh
       - -c
