@@ -123,9 +123,14 @@ services:
     # BEZ `env_file: .env`. Webserver parsuje ruch z internetu, a .env niesie
     # SECRET_KEY, haslo bazy i klucz szyfrowania pol — nic z tego nginksowi
     # niepotrzebne. Dostaje wylacznie zmienne wymienione nizej. Pozycja bez
-    # wartosci (`NAZWA:`) jest przepisywana z .env tylko wtedy, gdy tam jest;
-    # brak w .env = zmienna nieustawiona w kontenerze, czyli dziala domyslna
-    # obrazu albo skryptu (dokladnie jak przy env_file).
+    # wartosci (`NAZWA:`) jest przepisywana z .env, gdy tam jest. Gdy jej NIE
+    # MA, compose przekazuje Dockerowi sama nazwe bez `=`, a Docker USUWA wtedy
+    # wartosc domyslna obrazu (to NIE jest "zmienna nieustawiona, dziala
+    # domyslna obrazu"). Dlatego zmienne, dla ktorych obraz CRS ma wartosc
+    # domyslna, maja ja tu wpisana jako `${NAZWA:-domyslna}` — 22.12.2026
+    # `NGINX_WORKER_PROCESSES:` bez wartosci dal `worker_processes ;` i nginx
+    # nie wstal na serwerach z autoupdate. Bez wartosci zostaja tylko zmienne
+    # bez domyslnej w obrazie (skrypty BPP same podstawiaja domyslne).
     #
     # NOWA ZMIENNA czytana przez skrypty startowe webservera
     # (defaults/webserver/*.sh) albo przez szablony obrazu CRS MUSI trafic na
@@ -150,26 +155,27 @@ services:
       ZGLOS_MAX_LACZNY_ROZMIAR_MB:
       BPP_NGINX_REAL_IP_FROM:
       # Zmienne obrazu CRS, ktore operator mogl ustawic w .env (do tej pory
-      # trafialy przez env_file). Nie ma ich w `environment` z wartoscia,
-      # bo domyslne daje obraz.
-      CLIENT_BODY_TIMEOUT:
-      KEEPALIVE_TIMEOUT:
-      WORKER_CONNECTIONS:
-      NGINX_WORKER_PROCESSES:
-      ANOMALY_INBOUND:
-      ANOMALY_OUTBOUND:
+      # trafialy przez env_file). Domyslne PRZEPISANE z obrazu przypietego
+      # wyzej (`docker image inspect`) — zgodnosc z obrazem sprawdza
+      # scripts/test-webserver-env.sh (CI, job test-runtime).
+      CLIENT_BODY_TIMEOUT: ${CLIENT_BODY_TIMEOUT:-10s}
+      KEEPALIVE_TIMEOUT: ${KEEPALIVE_TIMEOUT:-60s}
+      WORKER_CONNECTIONS: ${WORKER_CONNECTIONS:-1024}
+      NGINX_WORKER_PROCESSES: ${NGINX_WORKER_PROCESSES:-auto}
+      ANOMALY_INBOUND: ${ANOMALY_INBOUND:-5}
+      ANOMALY_OUTBOUND: ${ANOMALY_OUTBOUND:-4}
       DETECTION_PARANOIA:
-      MODSEC_AUDIT_ENGINE:
-      MODSEC_AUDIT_LOG_FORMAT:
-      MODSEC_REQ_BODY_ACCESS:
-      MODSEC_RESP_BODY_ACCESS:
-      MODSEC_RESP_BODY_LIMIT:
-      MODSEC_RESP_BODY_MIMETYPE:
-      MODSEC_ARGUMENTS_LIMIT:
-      MODSEC_PCRE_MATCH_LIMIT:
-      MODSEC_PCRE_MATCH_LIMIT_RECURSION:
-      MODSEC_DEBUG_LOG:
-      MODSEC_DEBUG_LOGLEVEL:
+      MODSEC_AUDIT_ENGINE: ${MODSEC_AUDIT_ENGINE:-RelevantOnly}
+      MODSEC_AUDIT_LOG_FORMAT: ${MODSEC_AUDIT_LOG_FORMAT:-JSON}
+      MODSEC_REQ_BODY_ACCESS: ${MODSEC_REQ_BODY_ACCESS:-on}
+      MODSEC_RESP_BODY_ACCESS: ${MODSEC_RESP_BODY_ACCESS:-on}
+      MODSEC_RESP_BODY_LIMIT: ${MODSEC_RESP_BODY_LIMIT:-1048576}
+      MODSEC_RESP_BODY_MIMETYPE: ${MODSEC_RESP_BODY_MIMETYPE:-text/plain text/html text/xml}
+      MODSEC_ARGUMENTS_LIMIT: ${MODSEC_ARGUMENTS_LIMIT:-1000}
+      MODSEC_PCRE_MATCH_LIMIT: ${MODSEC_PCRE_MATCH_LIMIT:-100000}
+      MODSEC_PCRE_MATCH_LIMIT_RECURSION: ${MODSEC_PCRE_MATCH_LIMIT_RECURSION:-100000}
+      MODSEC_DEBUG_LOG: ${MODSEC_DEBUG_LOG:-/dev/null}
+      MODSEC_DEBUG_LOGLEVEL: ${MODSEC_DEBUG_LOGLEVEL:-0}
       # ── ModSecurity / CRS ───────────────────────────────────────────────
       # BLOKUJE. Zadanie z rozpoznanym atakiem dostaje 403 od ModSecurity,
       # ktore _bpp-locations.conf zamienia na 444 (zerwane polaczenie bez

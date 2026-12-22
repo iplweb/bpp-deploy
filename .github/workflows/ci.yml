@@ -117,6 +117,13 @@ jobs:
       - name: Globalny limit nginx
         run: ./scripts/test-nginx-limits.sh
 
+      # Webserver z PRAWDZIWEJ definicji compose (tamte dwa testy stawiaja go
+      # przez `docker run -e`, wiec nie widza zmian w `environment:`).
+      # 22.12.2026 pozycja bez wartosci skasowala domyslna obrazu i nginx nie
+      # wstal na serwerach z autoupdate przy zielonym CI.
+      - name: Webserver ze zmiennymi z compose
+        run: ./scripts/test-webserver-env.sh
+
       # Przepuszcza prawdziwy defaults/alloy/config.alloy przez prawdziwe linie
       # logu i sprawdza detected_level oraz pola modsec_*.
       - name: Pipeline logow Alloy

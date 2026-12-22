@@ -1,4 +1,4 @@
-.PHONY: clean wait debug-show-current-settings test-docker-versions test-config-path test-grafana-datasources test-rclone test-images test-restore-server test-winget-ids test-waf test-alloy test-nginx-limits
+.PHONY: clean wait debug-show-current-settings test-docker-versions test-config-path test-grafana-datasources test-rclone test-images test-restore-server test-winget-ids test-waf test-alloy test-nginx-limits test-webserver-env
 
 clean:
 	-find . -name '*~' -o -name '\#*' -o -name '.*~' | xargs rm -f
@@ -60,6 +60,12 @@ test-waf:
 # Zmienne: LIMITS_TEST_KEEP=1 (zostaw kontenery).
 test-nginx-limits:
 	@./scripts/test-nginx-limits.sh
+
+# Webserver z PRAWDZIWEJ definicji serwisu w compose (nie `docker run -e`):
+# domyslne obrazu CRS nie moga zniknac przez pozycje `NAZWA:` bez wartosci,
+# a `docker compose run webserver nginx -t` musi przejsc. Nie wymaga .env.
+test-webserver-env:
+	@./scripts/test-webserver-env.sh
 
 # Test pipeline'u logow Alloy. Przepuszcza PRAWDZIWY defaults/alloy/config.alloy
 # przez fixture z prawdziwymi liniami (audit log WAF-a + typowe formaty logow
