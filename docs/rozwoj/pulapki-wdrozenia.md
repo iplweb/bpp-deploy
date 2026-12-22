@@ -287,6 +287,65 @@ przetworzeniu (`make up` robi `--force-recreate`).
 
 Pilnuje tego `test_restart_policy_unless_stopped` w `tests/test_makefile.sh`.
 
+### Obraz BPP sam czeka na bazę i Redisa {#obraz-czeka-na-zaleznosci}
+
+Jednostki systemd porządkują start tylko wtedy, gdy host wyłączono czysto.
+Zostają trzy przypadki, w których demon Dockera podnosi kontenery sam, naraz
+i bez `depends_on`:
+
+- twardy pad hosta (zanik zasilania, panic) — `bpp-stop.service` się nie wykonał,
+- restart samego demona bez wyłączania hosta (aktualizacja pakietu docker),
+- host bez jednostek z iplweb-hosts.
+
+Dlatego kolejność startu pilnuje też sam obraz BPP
+([iplweb/bpp#1519](https://github.com/iplweb/bpp/pull/1519)). Entrypointy
+`appserver`, `workerserver`, `celerybeat` i `denorm-queue` zaczynają od
+`czekaj_na_zaleznosci.py`, który sprawdza (Redisa i bazę co sekundę, migracje co 5 s):
+
+| Usługa | Czeka na |
+|---|---|
+| `appserver` | Redis, baza (przed migracjami) |
+| `workerserver`, `denorm-queue` | Redis, baza, zastosowane migracje (`migrate --check`) |
+| `celerybeat` | Redis |
+
+Brak DNS (nazwa `dbserver`/`redis` nie rozwiązuje się, dopóki tamten kontener
+nie wstanie), zamknięty port i „the database system is starting up” to dla
+niego czekanie, nie błąd. Otwarty port nie wystarcza: baza jest gotowa po
+udanym `SELECT 1`, Redis po `+PONG`.
+
+**W logach** czekanie wygląda tak — jedna linia co 30 s, to nie jest awaria:
+
+```
+[czekaj] czekam (0 s): redis redis:6379: [Errno -2] Name or service not known
+[czekaj] redis: gotowe po 6 s.
+```
+
+Zmienne (opcjonalne, w `$BPP_CONFIGS_DIR/.env`; trafiają do kontenerów przez
+`env_file`, bez zmian w Compose):
+
+| Zmienna | Domyślnie | Znaczenie |
+|---|---|---|
+| `BPP_CZEKAJ_TIMEOUT` | `0` | Limit czekania w sekundach; `0` = bez limitu. Po limicie kontener kończy się i restartuje go `restart: unless-stopped`. |
+| `BPP_CZEKAJ_LOG_CO` | `30` | Co ile sekund powtarzać linię `[czekaj]` (samo sprawdzanie jest częstsze). |
+| `BPP_CZEKAJ_WYLACZ` | — | `1` = nie czekaj wcale (zachowanie starych obrazów). |
+
+Co z tego wynika dla wdrożenia:
+
+- **`bpp-start.service` przestaje być warunkiem poprawnego startu** — na nowym
+  obrazie stos wstaje poprawnie także bez niego. Zostaje przydatny: `up --wait`
+  daje jeden werdykt „stos zdrowy” po starcie systemu i respektuje znacznik prac
+  serwisowych.
+- **`bpp-stop.service` jest nadal potrzebny.** Czekanie dotyczy startu; przy
+  wyłączaniu demon zatrzymuje wszystko naraz i worker traci bazę w trakcie zadania.
+- **`depends_on` w Compose zostaje.** Porządkuje `make up` i jest jedyną ochroną
+  na starych obrazach, które nie czekają.
+- `workerserver` czekający dłużej niż `start-period` swojego healthchecku
+  (120 s) zostanie zrestartowany przez autoheal; czekanie zaczyna się wtedy od
+  nowa. Jest to nieszkodliwe.
+
+Stare obrazy (sprzed tej zmiany) ignorują zmienne `BPP_CZEKAJ_*` i zachowują
+się jak dotąd.
+
 ## `make up`
 
 ### Najpierw stop konsumentów, potem `--force-recreate` {#kolejnosc-restartu}
