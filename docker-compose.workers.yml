@@ -26,6 +26,10 @@ services:
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
       CELERY_QUEUE: "celery,denorm"
       # Recykling procesu-dziecka po przekroczeniu progu RSS (KB) - oddaje pamiec
       # do OS, tnie narost dlugo zyjacego Pythona. Czytane przez celery_tasks.py
@@ -80,6 +84,10 @@ services:
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
       # LISTEN na polaczeniu oddanym do puli zostalby na nim po zamknieciu —
       # pula nigdy, nawet gdy ktos wpisze DJANGO_BPP_DB_POOL do .env.
       DJANGO_BPP_DB_POOL: "false"
@@ -126,6 +134,11 @@ services:
     image: iplweb/bpp_workerserver:${DOCKER_VERSION:-latest}
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
+    environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
     entrypoint: celery -A django_bpp.celery_tasks status
     # default: wyjscie do internetu (PBN, Crossref, poczta, baza zewnetrzna);
     # dane: Redis (broker) i lokalna baza. Mapa: docs/architektura/sieci.md.
@@ -141,6 +154,11 @@ services:
     image: iplweb/bpp_beatserver:${DOCKER_VERSION:-latest}
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
+    environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
     # default: wyjscie do internetu (PBN, Crossref, poczta, baza zewnetrzna);
     # dane: Redis (broker) i lokalna baza. Mapa: docs/architektura/sieci.md.
     networks:

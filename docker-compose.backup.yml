@@ -52,6 +52,10 @@ services:
     # w .env dostalby po tej zmianie WLACZONE kasowanie zdalnych kopii.
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
     volumes:
       # Do `docker exec` w dbserverze/rclonie - jedyny sposob, w jaki ten
@@ -115,6 +119,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
+    environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
     volumes:
       # RW, nigdy :ro - rclone zapisuje tu odswiezony token OAuth.
       - ${BPP_CONFIGS_DIR}/rclone:/config/rclone

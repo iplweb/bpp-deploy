@@ -45,7 +45,9 @@ services:
           cpus: "${UMAMI_DB_CPU_LIMIT:-0.5}"
 
   umami:
-    image: &umami-image ghcr.io/umami-software/umami:3.5.1
+    # Oficjalny kod bez zmian, zbudowany dla adresu /umami/ (gotowy obraz dziala
+    # tylko pod adresem glownym): iplweb/bpp, docker/umami/zbuduj.sh.
+    image: &umami-image iplweb/bpp_umami:3.5.1
     profiles: [statystyki]
     restart: unless-stopped
     logging: *default-logging
@@ -66,7 +68,7 @@ services:
       DISABLE_UPDATES: "1"
       NODE_OPTIONS: --max-old-space-size=256
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/heartbeat').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/umami/api/heartbeat').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       start_period: 120s
       interval: 30s
       timeout: 10s
@@ -92,7 +94,7 @@ services:
     networks:
       - statystyki
     environment:
-      UMAMI_URL: http://umami:3000
+      UMAMI_URL: http://umami:3000/umami
       UMAMI_ADMIN_PASSWORD: ${UMAMI_ADMIN_PASSWORD:-}
       UMAMI_WEBSITE_ID: ${DJANGO_BPP_UMAMI_WEBSITE_ID:-}
       BPP_HOSTNAMES: ${DJANGO_BPP_HOSTNAMES:-${DJANGO_BPP_HOSTNAME:-}}

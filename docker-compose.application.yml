@@ -73,6 +73,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      - UMAMI_APP_SECRET=
+      - UMAMI_DB_PASSWORD=
       - DJANGO_SETTINGS_MODULE=django_bpp.settings.auth_server
     env_file: ${BPP_CONFIGS_DIR}/.env
     # default: za nginksem (/__external_auth/, auth_request); dane: baza i
@@ -80,6 +83,8 @@ services:
     networks:
       - default
       - dane
+      # logowanie do panelu Umami (/umami/)
+      - statystyki
     depends_on:
       dbserver:
         condition: service_healthy
@@ -103,6 +108,10 @@ services:
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
       DJANGO_BPP_ENABLE_PROMETHEUS: ${DJANGO_BPP_ENABLE_PROMETHEUS:-false}
       # Pula polaczen z baza w procesie appservera (BPP z psycopg 3) — DOMYSLNIE
       # wlaczona; appserver laczy sie wprost z DJANGO_BPP_DB_HOST/_PORT, jak

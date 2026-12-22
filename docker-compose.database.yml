@@ -43,6 +43,10 @@ services:
     entrypoint: ["bash", "/usr/local/bin/docker-entrypoint-autotune.sh"]
     command: ["postgres"]
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
       POSTGRES_DB: ${DJANGO_BPP_DB_NAME}
       POSTGRES_USER: ${DJANGO_BPP_DB_USER}
       POSTGRES_PASSWORD: ${DJANGO_BPP_DB_PASSWORD}

@@ -40,7 +40,7 @@ Operator topics and their canonical pages:
 - Backups / server migration: `docs/eksploatacja/backup-i-rclone.md`, `docs/eksploatacja/przenosiny-serwera.md`
 - Monitoring / logging / slow queries: `docs/monitoring/*`
 - Services / healthchecks / Ofelia jobs: `docs/architektura/*`
-- Visit statistics (Umami, `/_licznik/`, privacy paragraph): `docs/monitoring/statystyki-odwiedzin.md`
+- Visit statistics (Umami, `/_licznik/`, panel `/umami/`, privacy paragraph): `docs/monitoring/statystyki-odwiedzin.md`
 - Rate limiting (nginx, per-tier `limit_req`): `docs/architektura/rate-limiting.md`
 - Edge hardening (nginx, `server_tokens`, blokady `*.php`/CMS/`{{…}}`, timeouty): `docs/architektura/utwardzenie-brzegu.md`
 - WAF (ModSecurity + OWASP CRS, wykluczenia reguł): `docs/architektura/waf.md`
@@ -262,7 +262,7 @@ Services are segmented (`docs/architektura/sieci.md`): Redis + local `dbserver` 
 
 ### Umami — profile `statystyki`, on by default
 
-`umami`, `umami-db`, `umami-init` sit behind a Compose profile ON PURPOSE: `up --wait` fails on any unhealthy service, and statistics must never stop a BPP deploy. They are started by the soft step `scripts/umami-up.sh` (always exit 0; off = `DJANGO_BPP_UMAMI_ENABLED=0`). **Don't** drop the profile, add `--wait`, or make a BPP service depend on them; `stop`/`rm`/`down` need `--profile statystyki`. nginx exposes exactly two paths (`/_licznik/s.js`, `/_licznik/api/send`) and answers empty/204 when Umami is down — don't widen to a prefix (login and API would go public). Guarded by `test_umami_miekki` and `scripts/test-nginx-limits.sh`.
+`umami`, `umami-db`, `umami-init` sit behind a Compose profile ON PURPOSE: `up --wait` fails on any unhealthy service, and statistics must never stop a BPP deploy. They are started by the soft step `scripts/umami-up.sh` (always exit 0; off = `DJANGO_BPP_UMAMI_ENABLED=0`). **Don't** drop the profile, add `--wait`, or make a BPP service depend on them; `stop`/`rm`/`down` need `--profile statystyki`. Anonymous traffic reaches exactly two paths (`/_licznik/s.js`, `/_licznik/api/send`; empty/204 when Umami is down) — don't widen to a prefix. The panel `/umami/` is superuser-only: nginx fetches the Umami token from authserver (`auth_request` → `is_superuser/?umami=token` → `X-Umami-Token`) and sets `Authorization` itself, so the browser never holds a token and BPP logout closes the panel; keep the "no `Authorization` → 401" check in `/umami/api/` (CSRF). Older BPP has no panel (no `X-Umami-Panel` header) — don't make nginx call an authserver path it doesn't know: it answers 500 and reports an error. Image `iplweb/bpp_umami` = upstream code built with `BASE_PATH=/umami` (bpp repo, `docker/umami/zbuduj.sh`) — publish it before bumping the version here. `UMAMI_ADMIN_PASSWORD` goes to authserver only; every other `env_file` service blanks the `UMAMI_*` secrets. Guarded by `test_umami_miekki` and `scripts/test-nginx-limits.sh`.
 
 ### Redis password — opt-in `DJANGO_BPP_REDIS_PASSWORD`
 

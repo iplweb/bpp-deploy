@@ -203,7 +203,7 @@ help:
 	@echo "    refresh              - Full refresh (prune, pull, recreate)"
 	@echo "    restart-appserver    - Restart application server only"
 	@echo "    wait                 - Wait for Docker build, then pull and restart"
-	@echo "    umami-panel          - Statystyki odwiedzin (Umami): stan + tunel SSH do panelu"
+	@echo "    umami-panel          - Statystyki odwiedzin (Umami): stan + adres panelu"
 	@echo "    test-upgrade         - Proba generalna: migracje + start kandydata na kopii bazy (TAG=...)"
 	@echo "    test-upgrade-clean   - Sprzatniecie shadow stacka po nieudanym test-upgrade"
 	@echo ""

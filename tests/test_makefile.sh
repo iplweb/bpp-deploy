@@ -850,7 +850,7 @@ test_compose_network_segmentation() {
     for para in "grobid=sidecary" "html2docx=sidecary" "redis=dane" "dbserver=dane" \
                 "webserver=default panele statystyki" "umami=statystyki" \
                 "umami-db=statystyki" "umami-init=statystyki" "appserver=dane default motyw-kompilator sidecary" \
-                "workerserver=dane default sidecary" "authserver=dane default" \
+                "workerserver=dane default sidecary" "authserver=dane default statystyki" \
                 "celerybeat=dane default" "denorm-queue=dane default" \
                 "flower=dane panele" "grafana=dane panele" "netdata=dane panele" \
                 "dozzle=panele" "loki=panele" "alloy=panele"; do
@@ -4725,7 +4725,7 @@ test_up_stops_consumers_first() {
 # go nie widzi (profil), a osobny krok konczy sie zerem takze przy bledzie dockera.
 test_umami_miekki() {
     yellow "=== Test: Umami — poza glownym up, miekki krok, wylacznik ==="
-    local t rc svc
+    local t rc svc para
     t="$(mktemp -d)"
     mkdir -p "$t/cfg"
     for svc in umami-db umami umami-init; do
@@ -4760,6 +4760,38 @@ MOCK
         pass "UMAMI_ENABLED=0: zdejmuje kontenery, nie rusza wolumenu"
     else
         fail "UMAMI_ENABLED=0: $(tr '\n' ';' < "$t/log")"
+    fi
+
+    # Sekrety Umami: haslo do panelu zna authserver, reszty nikt poza Umami.
+    local plik blok zm zle_sekrety=""
+    for para in application:authserver application:appserver backup:backup-runner \
+                backup:rclone database:dbserver database.external:dbserver \
+                workers:workerserver workers:denorm-queue workers:workerserver-status \
+                workers:celerybeat; do
+        plik="$REPO_DIR/docker-compose.${para%%:*}.yml"; svc="${para#*:}"
+        blok="$(svc_block "$svc" "$plik")"
+        for zm in UMAMI_ADMIN_PASSWORD UMAMI_APP_SECRET UMAMI_DB_PASSWORD; do
+            [ "$svc:$zm" = authserver:UMAMI_ADMIN_PASSWORD ] && continue
+            grep -qE "^ +(- $zm=|$zm: \"\")$" <<<"$blok" || zle_sekrety="$zle_sekrety $svc:$zm"
+        done
+    done
+    if [ "$(grep -lE '^ +env_file: ..BPP_CONFIGS_DIR' "$REPO_DIR"/docker-compose.*.yml | xargs grep -hcE '^ +env_file: ..BPP_CONFIGS_DIR' | paste -sd+ | bc)" != 10 ]; then
+        zle_sekrety="$zle_sekrety nowa-usluga-z-env_file"
+    fi
+    if [ -z "$zle_sekrety" ]; then
+        pass "sekrety Umami wyzerowane we wszystkich uslugach z env_file"
+    else
+        fail "sekrety Umami widoczne w:$zle_sekrety"
+    fi
+
+    # make umami-panel: adres z .env, bez hasla.
+    printf '#!/bin/sh\necho abc\n' > "$t/docker-ok"; chmod +x "$t/docker-ok"
+    printf 'DJANGO_BPP_HOSTNAMES=a.example.org,b.example.org\nUMAMI_ADMIN_PASSWORD=sekret\n' > "$t/cfg/.env"
+    DOCKER="$t/docker-ok" BPP_CONFIGS_DIR="$t/cfg" bash "$REPO_DIR/scripts/umami-up.sh" panel >"$t/out" 2>&1 || true
+    if grep -q 'https://a.example.org/umami/$' "$t/out" && ! grep -q sekret "$t/out"; then
+        pass "umami-up.sh panel: adres panelu, bez hasla"
+    else
+        fail "umami-up.sh panel: $(tr '\n' ';' < "$t/out")"
     fi
 
     # .env: wartosci powstaja raz i przezywaja kolejne make up.

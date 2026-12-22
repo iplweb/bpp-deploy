@@ -197,7 +197,7 @@ Obecnie jest ich dwanaście:
     zapytania.
 
 - **`id:10004` — panele administracyjne bez inspekcji ciała odpowiedzi.**
-  `/grafana/`, `/dozzle/`, `/flower/` i `/netdata/` dostają
+  `/grafana/`, `/dozzle/`, `/flower/`, `/netdata/` i `/umami/` dostają
   `ctl:ruleRemoveById=950000-959999`, czyli zdjęcie całej rodziny reguł
   **wychodzących**. Szczegóły i uzasadnienie: [Reguły wychodzące](#reguly-wychodzace).
 
@@ -212,7 +212,7 @@ Obecnie jest ich dwanaście:
   błędem 400 żądanie h2/h3 bez `:authority` (i 1.1 bez `Host:`), zanim dojdzie
   do aplikacji.
 
-- **`id:10006` — `/grafana/` całkowicie poza inspekcją WAF-a**
+- **`id:10006` — `/grafana/` i `/umami/` całkowicie poza inspekcją WAF-a**
   (`ctl:ruleEngine=Off`). Jedyne miejsce w BPP, w którym WAF nie ma czego
   chronić, za to ma gwarantowane fałszywe alarmy. Szczegóły:
   [Dlaczego Grafana jest wyjęta w całości](#grafana-poza-waf).

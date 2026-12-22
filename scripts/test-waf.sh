@@ -543,7 +543,9 @@ echo
 printf "%-6s %-46s %s\n" "WYNIK" "ZAPYTANIE LogQL Z GRAFANY (POST)" "SZCZEGOLY"
 printf "%s\n" "----------------------------------------------------------------------------------"
 for para in "BLOK|kontrola: ten sam payload poza /grafana/|" \
-            "PASS|/grafana/api/ds/query nie jest blokowane|grafana/api/ds/query"; do
+            "PASS|/grafana/api/ds/query nie jest blokowane|grafana/api/ds/query" \
+            "PASS|/umami/api/ nie jest blokowane|umami/api/reports" \
+            "BLOK|/umamix/ (granica wyjatku)|umamix/api/reports"; do
     IFS='|' read -r oczek opis sciezka <<< "$para"
     LACZNIE=$((LACZNIE + 1))
     IFS='|' read -r faktyczny szczegol <<< "$(strzel_ds_query "$sciezka")"
@@ -1466,6 +1468,7 @@ fi
 XSS_Q='q=%3Cscript%3Ealert(1)%3C/script%3E'
 PRZYPADKI_KROPKI=(
   "400|grafana/../ (wyjatek 10006)|/grafana/../bpp/szukaj/?$XSS_Q"
+  "400|umami/../ (wyjatek 10006)|/umami/../bpp/szukaj/?$XSS_Q"
   "400|grafana/%2e%2e/ (kodowane kropki)|/grafana/%2e%2e/bpp/szukaj/?$XSS_Q"
   "400|grafana/..%2F (kodowany ukosnik)|/grafana/..%2Fbpp/szukaj/?$XSS_Q"
   "400|grafana/%2E%2E%2f (wielkosc liter)|/grafana/%2E%2E%2fbpp/szukaj/?$XSS_Q"

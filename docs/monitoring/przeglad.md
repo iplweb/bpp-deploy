@@ -11,7 +11,7 @@ Stack monitoringu dzieli się na dwie nogi: **metryki** (Netdata) i **logi**
 | **grafana** | Frontend do Loki/LogQL + dashboardy PostgreSQL | `/grafana/` |
 | **dozzle** | Live tail logów kontenerów | `/dozzle/` |
 | **flower** | UI monitorowania Celery | `/flower/` |
-| **umami** | [Statystyki odwiedzin](statystyki-odwiedzin.md) serwisu | — (tunel SSH, `make umami-panel`) |
+| **umami** | [Statystyki odwiedzin](statystyki-odwiedzin.md) serwisu | `/umami/` |
 
 ## Dwie nogi obserwowalności
 

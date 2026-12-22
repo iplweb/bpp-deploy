@@ -144,6 +144,13 @@ map $sent_http_content_type $bpp_media_csp {
 # na IP) byl niewidzialny dla limitow per-IP i polozyl baze ("too many clients").
 limit_req_status 429;
 limit_req_log_level warn;
+
+# Wejscie do panelu Umami (/umami/login w _bpp-locations.conf).
+map $umami_panel $bpp_umami_wejscie {
+    default authserver;
+    ""      127.0.0.1;
+}
+
 limit_req_zone $binary_remote_addr zone=bpp_general:10m rate=100r/s;
 limit_req_zone $binary_remote_addr zone=bpp_admin:10m   rate=50r/s;
 limit_req_zone $binary_remote_addr zone=bpp_api:10m     rate=60r/s;
