@@ -2300,6 +2300,13 @@ test_configure_resources() {
     else
         fail "netdata CPU >= 1.0 (jest: '${nd_cpu}')"
     fi
+    local rd_cpu
+    rd_cpu=$(grep '^REDIS_CPU_LIMIT=' "$cfg/.env" | cut -d= -f2 || true)
+    if [ -n "$rd_cpu" ] && LC_ALL=C awk -v v="$rd_cpu" 'BEGIN { exit (v >= 1.0) ? 0 : 1 }'; then
+        pass "redis CPU >= 1.0 ($rd_cpu)"
+    else
+        fail "redis CPU >= 1.0 (jest: '${rd_cpu}')"
+    fi
     assert_file_contains "grafana cap 192m"  "GRAFANA_MEM_LIMIT=192m" "$cfg/.env"
     assert_file_contains "umami cap 512m"    "UMAMI_MEM_LIMIT=512m"   "$cfg/.env"
     assert_file_contains "umami-db cap 192m" "UMAMI_DB_MEM_LIMIT=192m" "$cfg/.env"
@@ -3339,6 +3346,38 @@ YAML
     fi
 
     rm -rf "$cfg"
+}
+
+# Redis dostaje minimum 1.0 CPU tym samym mechanizmem co netdata: wartosci
+# 0.3-0.9 zapisal w .env dawny configure-resources, wiec sam default w compose
+# by do tych serwerow nie dotarl.
+test_ensure_config_files_redis_cpu_floor() {
+    yellow "=== Test: ensure-config-files podnosi REDIS_CPU_LIMIT do 1.0 ==="
+    local cfg para wejscie oczek
+    for para in "0.3=1.0" "0.9=1.0" "1.0=1.0" "2.5=2.5"; do
+        wejscie="${para%%=*}"; oczek="${para#*=}"
+        cfg=$(mktemp -d)
+        printf 'BPP_CONFIGS_DIR=%s\nREDIS_CPU_LIMIT=%s\n' "$cfg" "$wejscie" > "$cfg/.env"
+        BPP_CONFIGS_DIR="$cfg" bash "$REPO_DIR/scripts/ensure-config-files.sh" >/dev/null 2>&1 \
+            || fail "ensure-config-files zwrocil blad (REDIS_CPU_LIMIT=$wejscie)"
+        assert_file_contains "redis CPU $wejscie -> $oczek" "^REDIS_CPU_LIMIT=$oczek\$" "$cfg/.env"
+        rm -rf "$cfg"
+    done
+    cfg=$(mktemp -d)
+    printf 'BPP_CONFIGS_DIR=%s\n' "$cfg" > "$cfg/.env"
+    BPP_CONFIGS_DIR="$cfg" bash "$REPO_DIR/scripts/ensure-config-files.sh" >/dev/null 2>&1 \
+        || fail "ensure-config-files zwrocil blad (brak REDIS_CPU_LIMIT)"
+    assert_file_not_contains "brak REDIS_CPU_LIMIT nie jest dopisywany" "REDIS_CPU_LIMIT=" "$cfg/.env"
+    rm -rf "$cfg"
+
+    # Kolejki Celery nie maja terminu waznosci: volatile-lru ich nie wyrzuci,
+    # allkeys-lru mogloby skasowac cala kolejke. Obie galezie (z haslem i bez).
+    if [ "$(grep -c -- '--maxmemory-policy volatile-lru' "$REPO_DIR/docker-compose.infrastructure.yml")" = 2 ] \
+            && ! grep -q -- '--maxmemory-policy allkeys' "$REPO_DIR/docker-compose.infrastructure.yml"; then
+        pass "redis: volatile-lru w obu galeziach startu"
+    else
+        fail "redis: maxmemory-policy inna niz volatile-lru (kolejka Celery moze zostac wyrzucona)"
+    fi
 }
 
 test_ensure_config_files_netdata_floor() {
@@ -5028,6 +5067,7 @@ test_ensure_config_files_altcha_selfheal
 test_init_configs_generates_field_encryption_key
 test_ensure_config_files_field_encryption_key_selfheal
 test_ensure_config_files_netdata_floor
+test_ensure_config_files_redis_cpu_floor
 test_init_configs_path_validation
 test_install_docker_windows
 test_install_docker_rpm

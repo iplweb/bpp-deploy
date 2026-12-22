@@ -374,8 +374,12 @@ services:
     image: redis:8.6.2
     restart: unless-stopped
     logging: *default-logging
-    # --maxmemory + allkeys-lru: Redis sam ewiktuje klucze gdy zbliza sie
+    # --maxmemory + volatile-lru: Redis sam ewiktuje klucze gdy zbliza sie
     # do wlasnego limitu, zamiast czekac az Docker zabije caly kontener.
+    # volatile, a nie allkeys: ofiara pada tylko klucz Z TERMINEM WAZNOSCI
+    # (cache, sesje, wyniki zadan). Kolejki Celery (`celery`, `denorm`,
+    # `unacked`) terminu nie maja — przy allkeys-lru mogla zniknac cala
+    # kolejka zadan naraz (to jeden klucz-lista).
     # Wewnetrzny limit musi byc mniejszy niz zewnetrzny, zeby eviction
     # mial szanse zadzialac przed hard-OOM-kill-em.
     #
@@ -405,11 +409,11 @@ services:
       - -c
       - |
         if [ -n "$${REDISCLI_AUTH:-}" ]; then
-          exec docker-entrypoint.sh redis-server - --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy allkeys-lru <<KONFIG
+          exec docker-entrypoint.sh redis-server - --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy volatile-lru <<KONFIG
         requirepass "$$REDISCLI_AUTH"
         KONFIG
         fi
-        exec docker-entrypoint.sh redis-server --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy allkeys-lru
+        exec docker-entrypoint.sh redis-server --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy volatile-lru
     # Redis tylko w sieci `dane` (wewnetrznej): widza go appserver,
     # authserver, workery, celerybeat, denorm-queue i Flower — nie webserver,
     # nie GROBID/html2docx.
@@ -431,7 +435,11 @@ services:
       resources:
         limits:
           memory: ${REDIS_MEM_LIMIT:-1g}
-          cpus: "${REDIS_CPU_LIMIT:-0.5}"
+          # Redis jest jednowatkowy i stoi na sciezce kazdego zadania. Przy
+          # 0,3-0,7 CPU zmierzono na produkcji (2026-12-22) zatrzymania do
+          # 3,7% okresow CFS, srednio po ok. 44 ms. Minimum 1.0 pilnuja tez
+          # configure-resources.sh i ensure-config-files.sh.
+          cpus: "${REDIS_CPU_LIMIT:-1.0}"
 
 networks:
   # Sieci projektu. Mapa "kto z kim": docs/architektura/sieci.md.

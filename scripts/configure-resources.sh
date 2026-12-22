@@ -186,13 +186,15 @@ VARIABLE_MEM=(
 # CPU_TOTAL_WEIGHT. Opcjonalne min_cpu to minimum uslugi - podnosi default
 # i odrzuca nizsza odpowiedz (bez niego obowiazuje MIN_CPU). Netdata ma 1.0:
 # przy wadze 5% na malym hoscie dostawala ~0.2 CPU i nie nadazala ze zbieraniem.
+# Redis tez 1.0: jeden watek obsluguje sesje, cache i kolejke, a przy 0,3-0,7 CPU
+# byl na produkcji dlawiony (docs/konfiguracja/limity-zasobow.md).
 # Po konsolidacji jeden worker przejmuje wage dwoch poprzednich (25+12.5
 # zaokraglone do 30 - reszta puli i tak idzie do dbserver/appserver).
 CPU_SERVICES=(
     "dbserver:25"
     "appserver:25"
     "workerserver:30"
-    "redis:7.5"
+    "redis:7.5:1.0"
     "loki:2.5"
     "netdata:5:1.0"
 )
