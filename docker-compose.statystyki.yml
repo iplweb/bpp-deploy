@@ -66,6 +66,9 @@ services:
       CLIENT_IP_HEADER: x-real-ip
       DISABLE_TELEMETRY: "1"
       DISABLE_UPDATES: "1"
+      # Ikony stron odsylajacych: domyslnie przegladarka pobiera je z DuckDuckGo,
+      # zdradzajac mu domeny ze statystyk. Jedna wlasna ikona zamiast tego.
+      FAVICON_URL: /umami/favicon.ico
       NODE_OPTIONS: --max-old-space-size=256
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/umami/api/heartbeat').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
