@@ -48,6 +48,26 @@ services:
     volumes:
       - staticfiles:/staticroot
       - media:/mediaroot
+    healthcheck:
+      # Ta sama sonda co w obrazie (`celery inspect ping`), ale po SUKCESIE nie
+      # powtarzana przez minute. Kazda sonda to zimny import calego Django:
+      # 1,1-2,9 s co 10 s (zmierzone na 7 serwerach 2026-12-22) — wiekszosc
+      # CPU bezczynnego workera. Dluzszy `interval` odpada: pierwsza sonda
+      # leci dopiero po nim, wiec `up --wait` i denorm-queue czekalyby minute.
+      # Znacznik pamieta start PID 1 (22. pole /proc/1/stat), bo /tmp przezywa
+      # restart kontenera, a po restarcie worker ma byc sprawdzony od nowa.
+      test:
+        - CMD-SHELL
+        - |
+          z=/tmp/bpp-worker-zdrowy
+          start="$$(cut -d' ' -f22 /proc/1/stat)"
+          if [ -n "$$(find "$$z" -mmin -1 2>/dev/null)" ] && [ "$$(cat "$$z")" = "$$start" ]; then exit 0; fi
+          celery -A django_bpp.celery_tasks inspect ping --destination "celery@$$HOSTNAME" || exit 1
+          echo "$$start" > "$$z"
+      interval: 10s
+      timeout: 20s
+      start_period: 120s
+      retries: 5
     depends_on:
       # Musi czekać na appserver, gdyż appserver aktualizuje ewentualnie baze danych.
       # Czy nawet w ogóle ją buduje...
@@ -67,8 +87,8 @@ services:
           memory: ${WORKER_MEM_LIMIT:-${WORKER_GENERAL_MEM_LIMIT:-1536m}}
           cpus: "${WORKER_CPU_LIMIT:-${WORKER_GENERAL_CPU_LIMIT:-2.0}}"
     labels:
-      # Sidecar autoheal restartuje ten kontener gdy image-level healthcheck
-      # (`celery inspect ping`) zglosi unhealthy - typowo gdy proces zyje, ale
+      # Sidecar autoheal restartuje ten kontener gdy healthcheck
+      # (`celery inspect ping`, wyzej) zglosi unhealthy - typowo gdy proces zyje, ale
       # kombu wisi w reconnect loop po zerwanym connection do brokera.
       autoheal: "true"
       ofelia.enabled: "true"

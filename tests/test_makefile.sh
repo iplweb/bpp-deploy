@@ -3380,6 +3380,37 @@ test_ensure_config_files_redis_cpu_floor() {
     fi
 }
 
+# Sonda workera: ping po sukcesie nie powtarza sie przez minute, ale znacznik
+# nie moze ukryc awarii ani przezyc restartu PID 1. Uruchamiamy PRAWDZIWY skrypt
+# z compose z atrapa `celery`; /proc/1/stat jest linuksowe.
+test_worker_healthcheck_znacznik() {
+    yellow "=== Test: sonda workerserver — znacznik udanego pingu ==="
+    if [ ! -r /proc/1/stat ]; then skip "sonda workera: brak /proc/1/stat (nie Linux)"; return; fi
+    local t sonda
+    t=$(mktemp -d)
+    sonda="$(awk '/^  workerserver:/ { u=1 } u && /- CMD-SHELL/ { c=1; next }
+        c && /^        - \|/ { b=1; next } b && !/^          / { exit } b { print substr($0, 11) }' \
+        "$REPO_DIR/docker-compose.workers.yml" | sed 's/\$\$/$/g')"
+    # Znacznik do katalogu testu, zeby nie dotykac /tmp maszyny.
+    printf '%s\n' "$sonda" | sed "s#/tmp/bpp-worker-zdrowy#$t/znacznik#" > "$t/sonda.sh"
+    # shellcheck disable=SC2016  # $(cat ...) ma sie rozwinac w atrapie
+    printf '#!/bin/sh\necho x >> "%s/pingi"\nexit "$(cat "%s/kod")"\n' "$t" "$t" > "$t/celery"
+    chmod +x "$t/celery"
+    _sonda() { PATH="$t:$PATH" HOSTNAME=h sh "$t/sonda.sh" >/dev/null 2>&1; }
+    _pingi() { if [ -f "$t/pingi" ]; then wc -l < "$t/pingi" | tr -d ' '; else echo 0; fi; }
+
+    echo 1 > "$t/kod"
+    if ! _sonda && ! _sonda && [ "$(_pingi)" = 2 ]; then pass "nieudany ping: unhealthy i powtarzany za kazdym razem"; else fail "nieudany ping (pingow: $(_pingi))"; fi
+    echo 0 > "$t/kod"
+    if _sonda && _sonda && [ "$(_pingi)" = 3 ]; then pass "po sukcesie kolejna sonda nie pinguje"; else fail "sonda pinguje mimo swiezego znacznika (pingow: $(_pingi))"; fi
+    echo 1 > "$t/kod"
+    touch -d '-70 seconds' "$t/znacznik"
+    if ! _sonda && [ "$(_pingi)" = 4 ]; then pass "znacznik starszy niz minuta: ping wraca i wykrywa awarie"; else fail "stary znacznik ukrywa awarie"; fi
+    echo inny-start > "$t/znacznik"
+    if ! _sonda && [ "$(_pingi)" = 5 ]; then pass "znacznik sprzed restartu PID 1 jest niewazny"; else fail "znacznik przezyl restart kontenera"; fi
+    rm -rf "$t"
+}
+
 test_ensure_config_files_netdata_floor() {
     yellow "=== Test: ensure-config-files podnosi limity netdaty do minimum ==="
 
@@ -5068,6 +5099,7 @@ test_init_configs_generates_field_encryption_key
 test_ensure_config_files_field_encryption_key_selfheal
 test_ensure_config_files_netdata_floor
 test_ensure_config_files_redis_cpu_floor
+test_worker_healthcheck_znacznik
 test_init_configs_path_validation
 test_install_docker_windows
 test_install_docker_rpm
