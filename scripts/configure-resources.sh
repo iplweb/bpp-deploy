@@ -161,6 +161,16 @@ if [[ ",${_profiles// /}," == *",grobid,"* ]]; then
     fi
 fi
 
+# Statystyki odwiedzin (Umami) - wlaczone, chyba ze DJANGO_BPP_UMAMI_ENABLED=0.
+_umami="${DJANGO_BPP_UMAMI_ENABLED:-}"
+if [ -z "$_umami" ] && [ -f "$ENV_FILE" ]; then
+    _umami=$(sed -n 's/^DJANGO_BPP_UMAMI_ENABLED=//p' "$ENV_FILE" | tail -1 | tr -d "\"' ")
+fi
+case "$(printf '%s' "$_umami" | tr '[:upper:]' '[:lower:]')" in
+    0|nie|false|no|off) ;;
+    *) FIXED_MEM+=("umami:512" "umami-db:192") ;;
+esac
+
 # Format: name:floor_mb:surplus_weight. Dziela pule po odjeciu fixed.
 # Od konsolidacji workerow jest JEDEN worker (`workerserver`, obie kolejki:
 # celery + denorm) - przejmuje laczna wage nadwyzki dwoch poprzednich (20+15=35).
@@ -476,6 +486,8 @@ var_prefix_for() {
         ofelia)                 echo "OFELIA" ;;
         autoheal)               echo "AUTOHEAL" ;;
         grobid)                 echo "GROBID" ;;
+        umami)                  echo "UMAMI" ;;
+        umami-db)               echo "UMAMI_DB" ;;
         *) echo "UNKNOWN" ;;
     esac
 }

@@ -84,6 +84,13 @@ assert_exit 1 "$RUN_EXIT" "usluga unhealthy -> exit 1"
 run_check 'dbserver\trunning\thealthy\nworkerserver\trestarting\t\n'
 assert_exit 1 "$RUN_EXIT" "usluga restarting -> exit 1"
 
+# Umami (statystyki odwiedzin) nigdy nie zatrzymuje wdrozenia...
+run_check 'appserver\trunning\thealthy\numami\trestarting\t\numami-db\trunning\tunhealthy\n'
+assert_exit 0 "$RUN_EXIT" "padniete umami/umami-db -> exit 0"
+# ...ale nie zaslania prawdziwego problemu.
+run_check 'appserver\trunning\tunhealthy\numami\trestarting\t\n'
+assert_exit 1 "$RUN_EXIT" "umami + appserver unhealthy -> exit 1"
+
 # on-demand backup-runner jako `exited` NIE jest problemem (fail-open na exited).
 run_check 'dbserver\trunning\thealthy\nbackup-runner\texited\t\n'
 assert_exit 0 "$RUN_EXIT" "exited (backup-runner) NIE flagowane -> exit 0"

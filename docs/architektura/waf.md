@@ -197,7 +197,7 @@ Obecnie jest ich dwanaście:
     zapytania.
 
 - **`id:10004` — panele administracyjne bez inspekcji ciała odpowiedzi.**
-  `/grafana/`, `/dozzle/`, `/flower/` i `/netdata/` dostają
+  `/grafana/`, `/dozzle/`, `/flower/`, `/netdata/` i `/umami/` dostają
   `ctl:ruleRemoveById=950000-959999`, czyli zdjęcie całej rodziny reguł
   **wychodzących**. Szczegóły i uzasadnienie: [Reguły wychodzące](#reguly-wychodzace).
 
@@ -212,7 +212,7 @@ Obecnie jest ich dwanaście:
   błędem 400 żądanie h2/h3 bez `:authority` (i 1.1 bez `Host:`), zanim dojdzie
   do aplikacji.
 
-- **`id:10006` — `/grafana/` całkowicie poza inspekcją WAF-a**
+- **`id:10006` — `/grafana/` i `/umami/` całkowicie poza inspekcją WAF-a**
   (`ctl:ruleEngine=Off`). Jedyne miejsce w BPP, w którym WAF nie ma czego
   chronić, za to ma gwarantowane fałszywe alarmy. Szczegóły:
   [Dlaczego Grafana jest wyjęta w całości](#grafana-poza-waf).
@@ -300,6 +300,12 @@ Obecnie jest ich dwanaście:
   zostają.** Zgłoszenie: po wklejeniu wpisu BibTeX „Błąd połączenia
   z serwerem" — zwykły eksport z Zotero z polem `file` zapalał `932235`.
   Szczegóły: [Importer publikacji](#importer-publikacji).
+
+- **`id:10022` — licznik odwiedzin poza inspekcją.** Dokładnie dwa adresy,
+  `/_licznik/s.js` i `/_licznik/api/send`. Ciało niesie adresy stron, tytuły
+  publikacji i frazy wyszukiwania, czyli dowolny tekst przy każdej odsłonie.
+  Metodę, rozmiar i tempo pilnuje nginx; inne ścieżki pod `/_licznik/` mają pełny
+  WAF. Patrz [Statystyki odwiedzin](../monitoring/statystyki-odwiedzin.md).
 
 Reguły 10002 i 10003 schodzą dla swoich ścieżek do `ctl:ruleEngine=DetectionOnly`:
 trafienia nadal trafiają do audit logu (i posłużą do napisania precyzyjnych

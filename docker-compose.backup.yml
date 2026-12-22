@@ -52,6 +52,10 @@ services:
     # w .env dostalby po tej zmianie WLACZONE kasowanie zdalnych kopii.
     env_file: ${BPP_CONFIGS_DIR}/.env
     environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
     volumes:
       # Do `docker exec` w dbserverze/rclonie - jedyny sposob, w jaki ten
@@ -93,6 +97,10 @@ services:
       # nie istnieje (marzec), a raz wystepuje dwukrotnie (pazdziernik).
       ofelia.job-exec.backup_cycle.schedule: "0 45 1 * * *"
       ofelia.job-exec.backup_cycle.command: "/scripts/backup-cycle.sh"
+      # Statystyki odwiedzin starsze niz DJANGO_BPP_UMAMI_RETENCJA_MIESIECY. Tutaj,
+      # a nie na umami-db - uzasadnienie w skrypcie.
+      ofelia.job-exec.umami_retencja.schedule: "0 20 4 * * *"
+      ofelia.job-exec.umami_retencja.command: "/scripts/umami-retencja.sh"
 
   # Rclone jako ZADEKLAROWANY serwis, a nie `docker run --rm` ze skryptu.
   # Powod nie jest estetyczny: (1) compose ciagnie obrazy tylko zadeklarowanych
@@ -111,6 +119,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env
+    environment:
+      # Sekrety Umami: haslo do panelu dostaje tylko authserver.
+      UMAMI_ADMIN_PASSWORD: ""
+      UMAMI_APP_SECRET: ""
+      UMAMI_DB_PASSWORD: ""
     volumes:
       # RW, nigdy :ro - rclone zapisuje tu odswiezony token OAuth.
       - ${BPP_CONFIGS_DIR}/rclone:/config/rclone

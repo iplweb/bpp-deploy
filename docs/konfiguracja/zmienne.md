@@ -175,6 +175,13 @@ Wymuszenie zmiany hasła po podejrzeniu wycieku robi się w BPP poleceniem
 | `DJANGO_BPP_FRESHDESK_WIDGET_ID_ANON` | id | *(pusta)* | tak | tak | ID widgetu Freshdesk dla ANONIMOW (pusta = anonimowi nie widza zakladki Pomoc) |
 | `DJANGO_BPP_FRESHDESK_WIDGET_JWT_SECRET` | sekret | *(pusta)* | tak | tak | Sekret JWT widgetu (Freshdesk: Admin &gt; Account &gt; Security &gt; Widget settings; pusta = bez JWT) |
 
+### Statystyki odwiedzin
+
+| Zmienna | Typ | Domyślnie | Pytanie przy instalacji / `make up` | Może być pusta | Opis |
+|---|---|---|---|---|---|
+| `DJANGO_BPP_UMAMI_ENABLED` | flaga 1/0 | `1` | nie | nie | Wlasny licznik odwiedzin Umami, bez ciasteczek (0 = wylaczony; zmiana po make up) |
+| `DJANGO_BPP_UMAMI_RETENCJA_MIESIECY` | liczba | `24` | nie | nie | Po ilu miesiacach kasowac statystyki odwiedzin (0 = nigdy) |
+
 <!-- rejestr:end -->
 
 Zmienne strojenia (poza rejestrem, opisane przy swojej funkcji): limity nginksa

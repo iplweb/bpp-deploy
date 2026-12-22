@@ -78,7 +78,7 @@ FORCE=0
 # Uslugi monitoringu - pomijane domyslnie. Lista celowo jawna: wszystko inne,
 # co chodzi w projekcie (takze opcjonalne html2docx, motyw-kompilator), jest
 # potrzebne do dzialania BPP i trafia do archiwum.
-MONITORING_SVCS="netdata loki grafana alloy dozzle flower"
+MONITORING_SVCS="netdata loki grafana alloy dozzle flower umami umami-db umami-init"
 
 log() { printf '[obrazy] %s\n' "$*" >&2; }
 die() { log "BLAD: $*"; exit "${2:-1}"; }

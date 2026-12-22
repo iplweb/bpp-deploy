@@ -155,7 +155,7 @@ SecRule REQUEST_FILENAME "@rx ^/(bpp|api/v1)/zapytanie/" \
 # i Netdata (lacznie ze 100 KB dashboardem) przechodza czysto. Wykluczenie
 # obejmuje mimo to wszystkie cztery — sa tej samej natury (obcy dashboard za
 # auth), a kolejna ich wersja moze wprowadzic wlasny falszywy alarm.
-SecRule REQUEST_FILENAME "@rx ^/(grafana|dozzle|flower|netdata)(/|$)" \
+SecRule REQUEST_FILENAME "@rx ^/(grafana|dozzle|flower|netdata|umami)(/|$)" \
     "id:10004,\
     phase:1,\
     pass,\
@@ -262,7 +262,11 @@ SecRule REQUEST_PROTOCOL "@rx ^(HTTP/)?[23]\." \
 # szukany tekst), ale nikt tego nie zmierzyl, a spekulatywne poszerzanie
 # wykluczen to dokladnie ten nawyk, ktory ta konfiguracja stara sie trzymac
 # w ryzach.
-SecRule REQUEST_FILENAME "@rx ^/grafana(/|$)" \
+#
+# /umami/ (panel statystyk) jest tu PO POMIARZE: panel zapisuje zmiany metodami
+# PUT/DELETE, ktorych CRS nie dopuszcza (911100), a filtry i raporty niosa adresy
+# i tytuly publikacji. Bramka ta sama: superuser albo 401/403.
+SecRule REQUEST_FILENAME "@rx ^/(grafana|umami)(/|$)" \
     "id:10006,\
     phase:1,\
     pass,\
@@ -1099,3 +1103,22 @@ SecRule REQUEST_FILENAME "@rx ^/bpp/konfigurator-wygladu/(?:zapisz|zastosuj|przy
     ctl:ruleRemoveTargetByTag=attack-ssrf;ARGS:json.favicon,\
     ctl:ruleRemoveTargetById=941130;ARGS:json.favicon,\
     ctl:ruleRemoveTargetById=941170;ARGS:json.favicon"
+
+# ---------------------------------------------------------------------------
+# 10022: licznik odwiedzin (Umami) — poza inspekcja
+# ---------------------------------------------------------------------------
+# Cialo POST-a niesie adres strony, tytul publikacji i adres strony poprzedniej,
+# czyli dowolny tekst z tytulow i wyszukiwarki — staly generator falszywych
+# alarmow przy KAZDEJ odslonie. Umami zapisuje to przez zapytania
+# parametryzowane i pokazuje w panelu dostepnym tylko dla superusera.
+#
+# ZAKRES: dokladnie dwa adresy z _bpp-locations.conf, bez prefiksu
+# `/_licznik/` — cokolwiek innego pod nim idzie do BPP z pelna kontrola WAF.
+# Rozmiar (16k), metode i tempo pilnuje nginx.
+SecRule REQUEST_FILENAME "@rx ^/_licznik/(?:s\.js|api/send)$" \
+    "id:10022,\
+    phase:1,\
+    pass,\
+    nolog,\
+    t:none,\
+    ctl:ruleEngine=Off"

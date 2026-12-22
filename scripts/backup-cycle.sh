@@ -199,6 +199,7 @@ KEEP_MONTHS="${DJANGO_BPP_RCLONE_KEEP_MONTHS-12}"
 PARALLEL_JOBS="${PARALLEL_JOBS:-4}"
 RETENCJA_MSG="off"
 CONFIG_MSG="brak"
+UMAMI_MSG="wylaczone"
 IMAGES_MSG="off"
 IMAGES_ON=0
 REPO_SRC_DIR="${BPP_REPO_DIR:-/repo}"
@@ -469,6 +470,37 @@ else
     fi
 fi
 
+# --- 2b'. Zrzut bazy statystyk odwiedzin (Umami) ---
+#
+# Zwykly SQL + gzip (umami-backup-<TS>.sql.gz), pg_dump WEWNATRZ umami-db - jak
+# krok 1. Polaczenie po lokalnym sockecie, bez hasla. Blad to adnotacja, nie
+# `fail`: statystyki nie moga zabrac backupu BPP.
+umami_backup() {
+    case "$(config_var_raw DJANGO_BPP_UMAMI_ENABLED | tr '[:upper:]' '[:lower:]')" in
+        0|nie|false|no|off) return 0 ;;
+    esac
+    local cid plik
+    cid="$(bpp_container umami-db)" || {
+        UMAMI_MSG="BRAK-KONTENERA"
+        log "UWAGA: umami-db nie dziala - statystyki odwiedzin bez backupu"
+        return 0
+    }
+    plik="$BACKUP_DIR/umami-backup-${TIMESTAMP}.sql.gz"
+    # Najpierw nazwa tymczasowa: urwany zrzut nie moze udawac dobrej kopii.
+    if ( umask 077
+         docker exec "$cid" pg_dump -U umami --clean --if-exists umami | gzip > "$plik.tmp" ) \
+            && mv "$plik.tmp" "$plik"; then
+        UMAMI_MSG="$(fmt_size "$(stat -c%s "$plik" 2>/dev/null || stat -f%z "$plik" 2>/dev/null || echo 0)")"
+        log "umami-backup ok: $plik ($UMAMI_MSG)"
+    else
+        rm -f "$plik.tmp" || true
+        UMAMI_MSG="BLAD"
+        log "UWAGA: backup statystyk odwiedzin nieudany - kontynuuje cykl"
+    fi
+    return 0
+}
+umami_backup
+
 # --- 3. Lokalna rotacja - zachowaj N najnowszych kopii kazdego typu ---
 #
 # Stoi PRZED archiwum obrazow (2c), choc numer ma pozniejszy: rezerwa dysku
@@ -481,12 +513,12 @@ fi
 # Nie przenos rotacji przed krok 1/2 - wtedy nieudany backup kasowalby
 # najstarsza dobra kopie bez nastepczyni.
 prune_type() {
-    local prefix="$1"
+    local prefix="$1" ext="${2:-tar.gz}"
     # Nazwy plikow maja format ${prefix}-YYYYMMDD-HHMMSS.tar.gz, wiec
     # sort leksykograficzny = sort chronologiczny. find+sort zamiast ls -1t
     # bo shellcheck (SC2012) preferuje find, a busybox find w alpine nie
     # ma -printf.
-    find "$BACKUP_DIR" -maxdepth 1 -type f -name "${prefix}-*.tar.gz" 2>/dev/null \
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name "${prefix}-*.${ext}" 2>/dev/null \
         | sort -r \
         | tail -n +$((KEEP_LAST + 1)) \
         | while IFS= read -r f; do
@@ -501,6 +533,7 @@ log "local rotation: keep last $KEEP_LAST per type"
 prune_type db-backup
 prune_type media-backup
 prune_type config-backup
+prune_type umami-backup sql.gz
 
 # --- 2c. Archiwum obrazow Dockera + git bundle repo (praca bez Huba/GitHuba) ---
 #
@@ -701,6 +734,7 @@ prune_remote_months
 uwagi_cyklu() {
     _u=""
     case "$CONFIG_MSG" in BRAK-*|BLAD*) _u="$_u config=$CONFIG_MSG" ;; esac
+    case "$UMAMI_MSG" in BRAK-*|BLAD*) _u="$_u statystyki=$UMAMI_MSG" ;; esac
     case "$IMAGES_MSG" in
         *BRAK-*|*BLAD*|*ZA-MALO-MIEJSCA*|'?'*) _u="$_u obrazy=$IMAGES_MSG" ;;
     esac
@@ -711,7 +745,7 @@ uwagi_cyklu() {
 }
 END_TS=$(date +%s)
 DURATION=$(( END_TS - START_TS ))
-MSG="Backup OK on ${BPP_HOST_ID:-unknown}: db=$(fmt_size "$DB_SIZE") media=$(fmt_size "$MEDIA_SIZE") config=$CONFIG_MSG obrazy=$IMAGES_MSG remote=$REMOTE_DIR duration=${DURATION}s keep_last=$KEEP_LAST retencja_zdalna=$RETENCJA_MSG"
+MSG="Backup OK on ${BPP_HOST_ID:-unknown}: db=$(fmt_size "$DB_SIZE") media=$(fmt_size "$MEDIA_SIZE") config=$CONFIG_MSG statystyki=$UMAMI_MSG obrazy=$IMAGES_MSG remote=$REMOTE_DIR duration=${DURATION}s keep_last=$KEEP_LAST retencja_zdalna=$RETENCJA_MSG"
 log "$MSG"
 notify_rollbar info "$MSG"
 # GlitchTip to tracker PROBLEMOW: kazde zdarzenie to zgloszenie do obejrzenia.

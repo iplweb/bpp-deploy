@@ -265,7 +265,7 @@ Główny serwis jest dostępny przez `webserver` (Nginx) na portach `80` i `443`
 
 Przy pustej bazie aplikacja przekieruje do `/setup/` — kreatora, w którym tworzysz pierwsze konto administratora.
 
-Narzędzia administracyjne i monitoring są dostępne przez Nginx (chronione uwierzytelnianiem): `https://<hostname>/grafana/`, `/netdata/`, `/flower/`, `/dozzle/`.
+Narzędzia administracyjne i monitoring są dostępne przez Nginx (chronione uwierzytelnianiem): `https://<hostname>/grafana/`, `/netdata/`, `/flower/`, `/dozzle/`, `/umami/`.
 
 ## Dokumentacja
 

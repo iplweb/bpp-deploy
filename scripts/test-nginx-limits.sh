@@ -48,7 +48,7 @@ zle()  { echo "  BLAD  $*"; BLEDY=$((BLEDY + 1)); }
 # shellcheck disable=SC2317,SC2329  # wolane przez `trap`
 czysc() {
     [ "${LIMITS_TEST_KEEP:-0}" = 1 ] && { echo "LIMITS_TEST_KEEP=1 — zostaja $FRONT $BACK $NET $VOL"; return; }
-    docker rm -f "$FRONT" "$BACK" >/dev/null 2>&1
+    docker rm -f "$FRONT" "$BACK" "$BACK-umami" "$BACK-auth" >/dev/null 2>&1
     docker network rm "$NET" >/dev/null 2>&1
     docker volume rm "$VOL" >/dev/null 2>&1
     rm -rf "$TMP"
@@ -421,6 +421,132 @@ if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_
     fi
 else
     zle "nginx nie wstal (media)"
+fi
+
+echo "== licznik odwiedzin (Umami): dwa adresy, cisza przy awarii =="
+# Atrapa Umami odsyla w odpowiedzi to, co dostala: sciezke, Cookie i X-Real-IP.
+cat > "$TMP/umami.py" <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = "umami %s cookie=[%s] ip=[%s]\n" % (
+            self.path, self.headers.get("Cookie", ""), self.headers.get("X-Real-IP", ""))
+        if self.path.startswith("/umami/api/") and self.path != "/umami/api/send":
+            body = "umami %s %s auth=[%s] cookie=[%s]\n" % (
+                self.command, self.path, self.headers.get("Authorization", ""),
+                self.headers.get("Cookie", ""))
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body.encode())
+    do_POST = do_PUT = do_DELETE = do_GET
+    def log_message(self, *a):
+        pass
+ThreadingHTTPServer(("0.0.0.0", 3000), H).serve_forever()
+PY
+chmod a+r "$TMP/umami.py"
+if start_webserver; then
+    R="$(klient a 'curl $K $U/_licznik/s.js; curl $K -d "{}" $U/_licznik/api/send' | tr '\n' ' ')"
+    [ "$R" = "200 204 " ] && ok "bez Umami: pusty skrypt i 204, zadnego 5xx" || zle "bez Umami: $R"
+    H="$(klient a 'curl -sk -D - -o /dev/null $U/_licznik/s.js' | tr -d '\r')"
+    grep -qi '^cache-control: no-store' <<<"$H" && ok "pusty skrypt bez cache" || zle "pusty skrypt: $H"
+
+    docker run -d --name "$BACK-umami" --network "$NET" --network-alias umami \
+        -v "$TMP/umami.py:/umami.py:ro" python:3-alpine python /umami.py >/dev/null
+    # valid=30s w resolverze: nazwa, ktorej chwile temu nie bylo.
+    for _ in $(seq 1 40); do
+        R="$(klient a 'curl -sk $U/_licznik/s.js')"
+        [ -n "$R" ] && break
+        sleep 1
+    done
+    case "$R" in "umami /umami/script.js "*) ok "s.js -> /umami/script.js" ;; *) zle "s.js: $R" ;; esac
+    # Tresc, ktora w kazdym innym miejscu blokuje WAF (kontrola nizej).
+    R="$(klient a 'curl -sk -H "Cookie: sessionid=tajne" -H "X-Real-IP: 8.8.8.8" -H "Content-Type: application/json" -d "{\"url\":\"/?q=<script>alert(1)</script>\",\"t\":\"1 UNION SELECT password FROM users\"}" $U/_licznik/api/send')"
+    case "$R" in
+        "umami /umami/api/send cookie=[] ip=[8.8.8.8]") zle "X-Real-IP klienta przeszedl do Umami" ;;
+        "umami /umami/api/send cookie=[] ip=["*) ok "api/send: bez Cookie, prawdziwy adres, WAF nie blokuje" ;;
+        *) zle "api/send: $R" ;;
+    esac
+    R="$(klient a 'curl $K -X POST $U/_licznik/s.js; curl $K $U/_licznik/api/send; head -c 20000 /dev/zero | tr "\0" a | curl $K --data-binary @- $U/_licznik/api/send' | tr '\n' ' ')"
+    [ "$R" = "403 403 413 " ] && ok "zla metoda 403, cialo ponad 16k 413" || zle "metody/rozmiar: $R"
+    R="$(klient a 'curl -sk $U/_licznik/api/websites; curl -sk $U/_licznik/login; curl -sk $U/_licznik/')"
+    grep -q umami <<<"$R" && zle "reszta Umami wystawiona: $R" || ok "panel i reszta API Umami niedostepne"
+    R="$(klient a 'curl $K "$U/_licznik/inne?q=%3Cscript%3Ealert(1)%3C/script%3E"' | tr '\n' ' ')"
+    [ "$(policz 200 <<<"$R")" -eq 0 ] && ok "WAF dziala na innych sciezkach pod /_licznik/ ($R)" || zle "WAF wylaczony szerzej: $R"
+
+    echo "== panel Umami (/umami/): tylko superuser, token dokleja nginx =="
+    # Atrapa authservera: o tym, kto pyta, decyduje ciasteczko.
+    cat > "$TMP/auth.py" <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        c = self.headers.get("Cookie", "")
+        kod = 200 if "=super" in c else 403 if "=zwykly" in c else 401
+        if self.path.startswith("/__external_auth/forbidden"):
+            kod = 403
+        if "umami=token" in self.path and "=super-bez-tokenu" in c:
+            kod = 503
+        # "=super-stary" udaje BPP bez obslugi panelu: 500 na nieznanym adresie.
+        stary = "=super-stary" in c
+        if kod == 200 and stary and not self.path.startswith("/__external_auth/is_superuser/"):
+            print("STARY-BPP-500", self.path, flush=True)
+            kod = 500
+        body = ("auth %s" % self.path).encode()
+        self.send_response(kod)
+        if kod == 200 and "/is_superuser/" in self.path and not stary:
+            self.send_header("X-Umami-Panel", "1")
+            if "umami=token" in self.path:
+                self.send_header("X-Umami-Token", "tajny")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+ThreadingHTTPServer(("0.0.0.0", 8001), H).serve_forever()
+PY
+    chmod a+r "$TMP/auth.py"
+    docker run -d --name "$BACK-auth" --network "$NET" --network-alias authserver \
+        -v "$TMP/auth.py:/auth.py:ro" python:3-alpine python /auth.py >/dev/null
+    S='-H "Cookie: sessionid=super"'; Z='-H "Cookie: sessionid=zwykly"'; A='-H "Authorization: Bearer bpp"'
+    for _ in $(seq 1 40); do
+        R="$(klient a "curl \$K $S \$U/umami/websites" | tr -d '\n')"
+        [ "$R" = 200 ] && break
+        sleep 1
+    done
+    R="$(klient a "curl \$K \$U/umami/websites; curl \$K \$U/umami/login; curl \$K $A \$U/umami/api/websites; curl \$K $Z \$U/umami/websites; curl \$K $Z \$U/umami/login; curl \$K $Z $A \$U/umami/api/websites" | tr '\n' ' ')"
+    [ "$R" = "302 302 401 403 403 403 " ] && ok "anonim: logowanie/401, zwykle konto: 403" || zle "panel bez uprawnien: $R"
+    R="$(klient a "curl -sk $S $A \$U/umami/api/websites?a=1")"
+    [ "$R" = "umami GET /umami/api/websites?a=1 auth=[Bearer tajny] cookie=[]" ] \
+        && ok "superuser: token z authservera, bez ciasteczek BPP" || zle "panel, API: $R"
+    R="$(klient a "curl -sk -D - $S $A \$U/umami/login \$U/umami/websites")"
+    if grep -q 'auth /__external_auth/umami/' <<<"$R" && grep -q 'umami /umami/websites' <<<"$R" && ! grep -qi tajny <<<"$R"; then
+        ok "wejscie z authservera; token nie dociera do przegladarki"
+    else zle "wejscie: $R"; fi
+    R="$(klient a "curl \$K $S -X POST -d '{}' \$U/umami/api/websites; curl \$K $S \$U/umami; curl \$K $S \$U/umami/" | tr '\n' ' ')"
+    [ "$R" = "401 302 302 " ] && ok "bez Authorization 401 (CSRF)" || zle "CSRF: $R"
+    R="$(klient a "curl -sk -D - $S \$U/__external_auth/is_superuser/?umami=token")"
+    if grep -q 'auth /__external_auth/is_superuser' <<<"$R" && ! grep -qi tajny <<<"$R"; then
+        ok "token niewidoczny z zewnatrz"
+    else zle "token widoczny: $R"; fi
+    # autoupdate wdraza bpp-deploy przed nowym BPP: stary authserver nie zna panelu.
+    R="$(klient a "for a in login websites api/me; do curl \$K -H 'Cookie: sessionid=super-stary' $A \$U/umami/\$a; done; curl -sk -H 'Cookie: sessionid=super-stary' \$U/umami/login" | tr '\n' ' ')"
+    case "$R" in "503 200 200 "*"Panel statystyk jest niedost"*) R=ok ;; esac
+    [ "$R" = ok ] && ! docker logs "$BACK-auth" 2>&1 | grep -q STARY-BPP-500 \
+        && ok "stare BPP: komunikat, zadnych bledow w authserverze" || zle "stare BPP: $R"
+    # Metoda i tresc, ktore gdzie indziej zatrzymuje WAF (regula 10006).
+    R="$(klient a "curl \$K $S $A -X DELETE \$U/umami/api/websites/1; curl \$K $S $A -H 'Content-Type: application/json' -d '{\"q\":\"1 UNION SELECT password FROM users\"}' \$U/umami/api/reports; curl \$K $S $A -X DELETE \$U/inne/1" | tr '\n' ' ')"
+    case "$R" in "200 200 200 "|"200 200 ") zle "kontrola: WAF nie blokuje DELETE poza panelem: $R" ;;
+        "200 200 "*) ok "WAF nie blokuje panelu, a blokuje to samo obok ($R)" ;;
+        *) zle "WAF blokuje panel: $R" ;; esac
+    R="$(klient a "curl \$K -H 'Cookie: sessionid=super-bez-tokenu' $A \$U/umami/api/me" | tr '\n' ' ')"
+    [ "$R" = "503 " ] && ok "brak tokenu: API 503" || zle "brak tokenu: $R"
+    docker rm -f "$BACK-umami" >/dev/null 2>&1
+    R="$(klient a "curl \$K $S \$U/umami/websites; curl \$K $S $A \$U/umami/api/me; curl -sk $S \$U/umami/websites" | tr '\n' ' ')"
+    case "$R" in "503 503 "*"Panel statystyk jest niedost"*) ok "Umami lezy: komunikat i 503" ;; *) zle "Umami lezy: $R" ;; esac
+    docker rm -f "$BACK-auth" >/dev/null 2>&1
+else
+    zle "nginx nie wstal (licznik)"
 fi
 
 echo

@@ -8,6 +8,7 @@
 # - application.yml: staticfiles, media (shared with workers)
 # - monitoring.yml: grafana_data, loki_data, netdata_lib, netdata_cache
 # - backup.yml: backup
+# - statystyki.yml: umami_data
 # Config files are bind-mounted from $BPP_CONFIGS_DIR (see .env)
 #
 # Include-level env_file loads variables from the config directory's .env
@@ -31,5 +32,8 @@ include:
     env_file:
       - ${BPP_CONFIGS_DIR}/.env
   - path: docker-compose.backup.yml
+    env_file:
+      - ${BPP_CONFIGS_DIR}/.env
+  - path: docker-compose.statystyki.yml
     env_file:
       - ${BPP_CONFIGS_DIR}/.env

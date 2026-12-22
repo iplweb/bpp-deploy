@@ -1,0 +1,110 @@
+# Statystyki odwiedzin (Umami) - docs/monitoring/statystyki-odwiedzin.md
+#
+# Calosc za profilem `statystyki`, mimo ze jest wlaczona domyslnie. Powod:
+# `docker compose up -d --wait` (make up / up-quick / refresh) konczy sie bledem,
+# gdy KTORAKOLWIEK usluga jest niezdrowa. Statystyki nie moga zatrzymac wdrozenia
+# BPP, wiec glowne `up` ich nie widzi, a stawia je osobny, miekki krok:
+# scripts/umami-up.sh (wolany z make up/up-quick/refresh/restart).
+# Wylaczenie: DJANGO_BPP_UMAMI_ENABLED=0 w .env, potem make up.
+x-logging: &default-logging
+  driver: "local"
+  options:
+    max-size: "${LOG_MAX_SIZE:-150m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
+services:
+
+  # WLASNY maly PostgreSQL, nie baza BPP: dziala tak samo przy bazie zewnetrznej,
+  # nie zjada budzetu polaczen BPP (db-autotune) i nie dotyczy go upgrade-postgres.
+  umami-db:
+    image: postgres:18.6-alpine
+    profiles: [statystyki]
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - statystyki
+    environment:
+      POSTGRES_USER: umami
+      POSTGRES_DB: umami
+      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD:-}
+    command: postgres -c shared_buffers=32MB -c max_connections=30 -c work_mem=4MB
+    volumes:
+      # Od PG 18 obraz trzyma dane w podkatalogu <wersja>/docker, wiec montujemy
+      # katalog nadrzedny.
+      - umami_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "umami", "-d", "umami"]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: ${UMAMI_DB_MEM_LIMIT:-192m}
+          cpus: "${UMAMI_DB_CPU_LIMIT:-0.5}"
+
+  umami:
+    # Oficjalny kod bez zmian, zbudowany dla adresu /umami/ (gotowy obraz dziala
+    # tylko pod adresem glownym): iplweb/bpp, docker/umami/zbuduj.sh.
+    image: &umami-image iplweb/bpp_umami:3.5.1
+    profiles: [statystyki]
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      umami-db:
+        condition: service_healthy
+    # Tylko siec wewnetrzna: Umami nie ma wyjscia do internetu ani drogi do bazy,
+    # Redisa i paneli BPP.
+    networks:
+      - statystyki
+    environment:
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:-}@umami-db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:-}
+      # nginx nadpisuje X-Real-IP prawdziwym adresem klienta. Adres sluzy tylko do
+      # wyliczenia identyfikatora sesji i kraju/miasta - Umami go nie zapisuje.
+      CLIENT_IP_HEADER: x-real-ip
+      DISABLE_TELEMETRY: "1"
+      DISABLE_UPDATES: "1"
+      NODE_OPTIONS: --max-old-space-size=256
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/umami/api/heartbeat').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      start_period: 120s
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: ${UMAMI_MEM_LIMIT:-512m}
+          cpus: "${UMAMI_CPU_LIMIT:-1.0}"
+    labels:
+      autoheal: "true"
+
+  # Jednorazowy i idempotentny: zmienia domyslne haslo admin/umami i zaklada
+  # strone o DJANGO_BPP_UMAMI_WEBSITE_ID. Rusza przy kazdym `make up`.
+  umami-init:
+    image: *umami-image
+    profiles: [statystyki]
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      umami:
+        condition: service_started
+    networks:
+      - statystyki
+    environment:
+      UMAMI_URL: http://umami:3000/umami
+      UMAMI_ADMIN_PASSWORD: ${UMAMI_ADMIN_PASSWORD:-}
+      UMAMI_WEBSITE_ID: ${DJANGO_BPP_UMAMI_WEBSITE_ID:-}
+      BPP_HOSTNAMES: ${DJANGO_BPP_HOSTNAMES:-${DJANGO_BPP_HOSTNAME:-}}
+    volumes:
+      - ./scripts/umami-init.js:/umami-init.js:ro
+    command: ["node", "/umami-init.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+
+volumes:
+  umami_data:

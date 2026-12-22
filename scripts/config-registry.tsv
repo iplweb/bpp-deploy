@@ -39,3 +39,5 @@ DJANGO_BPP_RCLONE_REMOTE	Backup	tekst	backup_enc:	nie	nie	Remote rclone dla kopi
 DJANGO_BPP_FRESHDESK_WIDGET_ID	Freshdesk	id	205000000433	tak	tak	ID widgetu Freshdesk dla ZALOGOWANYCH (pusta = brak zakladki Pomoc dla zalogowanych)
 DJANGO_BPP_FRESHDESK_WIDGET_ID_ANON	Freshdesk	id		tak	tak	ID widgetu Freshdesk dla ANONIMOW (pusta = anonimowi nie widza zakladki Pomoc)
 DJANGO_BPP_FRESHDESK_WIDGET_JWT_SECRET	Freshdesk	sekret		tak	tak	Sekret JWT widgetu (Freshdesk: Admin > Account > Security > Widget settings; pusta = bez JWT)
+DJANGO_BPP_UMAMI_ENABLED	Statystyki odwiedzin	flaga	1	nie	nie	Wlasny licznik odwiedzin Umami, bez ciasteczek (0 = wylaczony; zmiana po make up)
+DJANGO_BPP_UMAMI_RETENCJA_MIESIECY	Statystyki odwiedzin	liczba	24	nie	nie	Po ilu miesiacach kasowac statystyki odwiedzin (0 = nigdy)

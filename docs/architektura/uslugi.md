@@ -48,6 +48,17 @@
 | **grafana** | Frontend do Loki/LogQL + dashboardy (`/grafana/`) |
 | **dozzle** | Live tail logów kontenerów (`/dozzle/`) |
 
+### Statystyki odwiedzin
+
+| Usługa | Opis |
+|---|---|
+| **umami** | Licznik odwiedzin (`/_licznik/`) i panel statystyk `/umami/` dla superużytkownika ([opis](../monitoring/statystyki-odwiedzin.md)) |
+| **umami-db** | Własny mały PostgreSQL Umami |
+| **umami-init** | Jednorazowa: hasło admina i strona w Umami |
+
+Włączone domyślnie, choć za profilem `statystyki`: stawia je osobny krok
+`make up` (`scripts/umami-up.sh`), żeby ich awaria nie zatrzymała wdrożenia.
+
 ### Support
 
 | Usługa | Opis |
@@ -80,12 +91,12 @@ Compose'owe `profiles:` trzymają te usługi poza domyślnym `docker compose up`
 - **Logi**: kontenery → Alloy → Loki → Grafana.
 - **Metryki**: kontenery + host + PostgreSQL + nginx → Netdata (1s, lokalne UI + alerty);
   push na ntfy.sh przy alertach.
-- **Auth**: nginx → authserver → proxy do Grafany/Dozzle.
+- **Auth**: nginx → authserver → proxy do Grafany/Dozzle/Umami.
 
 ## Sieci
 
 Kontenery są w kilku sieciach Dockera (`default`, `dane`, `sidecary`, `panele`,
-`motyw-kompilator`): Redis i baza są widoczne tylko dla swoich klientów,
+`statystyki`, `motyw-kompilator`): Redis i baza są widoczne tylko dla swoich klientów,
 GROBID i html2docx tylko dla appservera i workerservera, a panele tylko dla
 webservera. Mapa i uzasadnienie: [Sieci Dockera](sieci.md).
 

@@ -18,6 +18,7 @@ Wszystkie godziny na tej stronie są w strefie [`BPP_CRON_TZ`](#strefa-czasowa)
 | 04:00 | [Let's Encrypt renew](../konfiguracja/ssl.md#codzienny-renew) (job-run certbot) |
 | 04:05 | LE reload (job-exec nginx, jeśli sentinel) |
 | 04:10 | [rotacja nginx access logu](../monitoring/logowanie.md#nginx-access-log-dwa-cele-jednoczesnie) |
+| 04:20 | [kasowanie starych statystyk odwiedzin](../monitoring/statystyki-odwiedzin.md) (job-exec na `backup-runner`) |
 | 04:30 | rebuild_autor_jednostka |
 | sob. 21:30 | PBN sync |
 

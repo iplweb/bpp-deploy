@@ -22,15 +22,17 @@ test-validate-env-quotes:
 	@bash scripts/test-validate-env-quotes.sh
 
 restart: validate-env-quotes update-configs
-	docker compose down --remove-orphans
+	docker compose --profile statystyki down --remove-orphans
 	docker compose up -d
+	@bash scripts/umami-up.sh
 
 refresh: validate-env-quotes prune-orphan-volumes ask-missing-config ensure-config-files update-configs
 	docker system prune -f
 	docker compose pull
-	docker compose stop
-	docker compose rm -f
+	docker compose --profile statystyki stop
+	docker compose --profile statystyki rm -f
 	docker compose up -d --remove-orphans
+	@bash scripts/umami-up.sh
 	docker system prune -f
 	@bash scripts/create-monitoring-user.sh --soft
 	$(MAKE) invalidate
@@ -57,6 +59,8 @@ up: prace-serwisowe-sprawdz validate-env-quotes ask-missing-config db-autotune-a
 	$(DOCKER_COMPOSE) up -d --wait --force-recreate --remove-orphans \
 		$$($(DOCKER_COMPOSE) config --services 2>/dev/null | grep -vxE '$(subst $(space),|,$(BPP_INFRA_SERVICES))')
 	@bash scripts/create-monitoring-user.sh --soft
+	@# Statystyki odwiedzin: miekki krok, zawsze exit 0 (scripts/umami-up.sh).
+	@bash scripts/umami-up.sh
 	@# Stack jest UP i healthy (--wait powyzej; przy bledzie make juz by stanal).
 	@# Sprzatamy nieuzywane obrazy/kontenery/sieci/cache Dockera. BEZ --volumes,
 	@# wiec nazwane wolumeny (postgresql_data, media, staticfiles) sa BEZPIECZNE.
@@ -78,7 +82,7 @@ up-appserver: validate-env-quotes pull
 	docker compose up --wait --force-recreate -d appserver
 
 stop:
-	docker compose stop
+	docker compose --profile statystyki stop
 
 rmrf:
 	@echo "WARNING: This will forcefully remove all stopped containers!"
@@ -88,7 +92,13 @@ rmrf:
 
 up-quick: validate-env-quotes ask-missing-config ensure-config-files pull
 	docker compose up -d --wait
+	@bash scripts/umami-up.sh
 	$(MAKE) invalidate
+
+# Panel statystyk odwiedzin: stan uslug + gotowa komenda tunelu SSH.
+.PHONY: umami-panel
+umami-panel:
+	@bash scripts/umami-up.sh panel
 
 # Unit-testy scripts/post-deploy-check.sh (mock docker/make, bez sieci/dockera).
 .PHONY: test-post-deploy-check

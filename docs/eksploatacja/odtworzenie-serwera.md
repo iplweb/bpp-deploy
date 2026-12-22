@@ -102,6 +102,10 @@ serwerze służą do tego `make restore` (baza i media z lokalnych kopii) albo
     zewnętrznej dopisz tam `BPP_DATABASE_COMPOSE=docker-compose.database.external.yml`
     po kroku 4 i uruchom ponownie.
 
+`restore-server` nie odtwarza statystyk odwiedzin — kopia `umami-backup-*.sql.gz` leży
+w tym samym katalogu zdalnym, wczytuje się ją
+[osobno](../monitoring/statystyki-odwiedzin.md#backup-i-odtworzenie).
+
 Po odtworzeniu: DNS, certyfikaty i adresy, jak w
 [przenosinach serwera](przenosiny-serwera.md#co-przeniesc-warto-ale-opcjonalnie).
 

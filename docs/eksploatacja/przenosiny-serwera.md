@@ -92,6 +92,9 @@ starej maszynie w momencie `make backup`.
 - **Cron Ofelia** — nic nie trzeba przepisywać, harmonogram jest w
   `docker-compose.application.yml` z repozytorium.
 
+- **Statystyki odwiedzin** — przenosi je osobna
+  [kopia bazy Umami](../monitoring/statystyki-odwiedzin.md#backup-i-odtworzenie).
+
 ## Co NIE jest backupowane
 
 `make backup` zapisuje bazę, media i katalog konfiguracyjny. Historia monitoringu (Loki/Netdata/Grafana)

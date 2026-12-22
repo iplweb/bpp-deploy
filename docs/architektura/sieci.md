@@ -14,6 +14,7 @@ Teraz kontenery są w kilku sieciach i każdy jest tylko tam, gdzie musi:
 | `dane` | **tak** | redis, dbserver (lokalny), appserver, authserver, workerserver, workerserver-status, denorm-queue, celerybeat, flower, grafana, netdata | Redis i baza tylko dla swoich klientów |
 | `sidecary` | **tak** | appserver, workerserver, grobid, html2docx | GROBID i html2docx wołane przez BPP; same nie widzą nic poza nim |
 | `panele` | nie | webserver (stały adres), grafana, loki, alloy, dozzle, flower, netdata | panele administracyjne za nginksem i ich zaplecze |
+| `statystyki` | **tak** | webserver, authserver, umami, umami-db, umami-init | [licznik odwiedzin](../monitoring/statystyki-odwiedzin.md): przyjmuje dane od anonimów, więc nie widzi bazy BPP ani Redisa; authserver loguje się do niego za superużytkownika |
 | `motyw-kompilator` | **tak** | appserver, motyw-kompilator | kompilator motywów ([Architektura konfiguracji](../konfiguracja/architektura.md#kompilator-motywow-serwis-motyw-kompilator)) |
 
 `internal` = bez wyjścia do internetu (Docker nie daje tej sieci bramy).
