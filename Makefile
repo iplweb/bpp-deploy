@@ -32,7 +32,7 @@ PRACE_SERWISOWE_DOZWOLONE := help version prace-serwisowe-% \
 	status-site-down-warning celery-inspect-% celery-stats \
 	shell shell-% dbshell dbshell-psql \
 	backup db-backup media-backup config-backup backup-cycle rclone-sync rclone-check \
-	rclone-config images-save stop \
+	rclone-config images-save stop umami-panel \
 	autoupdate screen-with-autoupdate setup-autoupdate-cron remove-autoupdate-cron \
 	git-bez-klucza git-na-klucz test test-% ntfy-test
 PRACE_SERWISOWE_ZABRONIONE_TESTY := test-upgrade test-upgrade-clean test-upgrade-postgres
@@ -203,6 +203,7 @@ help:
 	@echo "    refresh              - Full refresh (prune, pull, recreate)"
 	@echo "    restart-appserver    - Restart application server only"
 	@echo "    wait                 - Wait for Docker build, then pull and restart"
+	@echo "    umami-panel          - Statystyki odwiedzin (Umami): stan + tunel SSH do panelu"
 	@echo "    test-upgrade         - Proba generalna: migracje + start kandydata na kopii bazy (TAG=...)"
 	@echo "    test-upgrade-clean   - Sprzatniecie shadow stacka po nieudanym test-upgrade"
 	@echo ""

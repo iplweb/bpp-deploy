@@ -15,6 +15,7 @@ make up-quick           # Szybki start bez recreation (bez sprzątania)
 make refresh            # prune + pull + recreate (po update obrazu)
 make wait               # Czeka na build z GH Actions, potem make refresh
 make stop               # Zatrzymaj usługi
+make umami-panel        # Statystyki odwiedzin: stan + tunel SSH do panelu
 make restart-appserver  # Restart serwera aplikacji
 ```
 

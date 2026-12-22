@@ -32,6 +32,7 @@ TLS, jest edge'em). Wartości to ~2× zmierzony szczytowy **legalny** req/s per 
 | **`/api/`** (w tym `/api/v1/`) | 60 r/s | 60 | Integracje mają więcej luzu niż przeglądarka, ale jeden IP nie zapcha workerów. |
 | **reszta** (`location /`) | 100 r/s | 100 | Publiczny serwis. Statyki to omijają, więc to 100 *dynamicznych* req/s na IP. |
 | **`/__external_auth/`** (authserver) | 50 r/s | 50 | Strefa `/admin/`: tu jest formularz logowania do paneli (hasła superuserów), więc ta sama siatka na brute-force. Bez limitu globalnego — authserver to osobny proces. |
+| **`/_licznik/`** (dwa adresy Umami) | 20 r/s | 60 | [Statystyki odwiedzin](../monitoring/statystyki-odwiedzin.md): jedno zdarzenie na odsłonę, zapas na uczelnię za jednym adresem NAT. Poza limitem globalnym — nie idzie do appservera. |
 
 Wszystkie z `nodelay` — szpila (np. kilkanaście XHR-ów z jednego otwarcia
 strony) jest serwowana **od ręki**, a nie kolejkowana z opóźnieniem. `rate` to

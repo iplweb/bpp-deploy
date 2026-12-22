@@ -48,7 +48,7 @@ zle()  { echo "  BLAD  $*"; BLEDY=$((BLEDY + 1)); }
 # shellcheck disable=SC2317,SC2329  # wolane przez `trap`
 czysc() {
     [ "${LIMITS_TEST_KEEP:-0}" = 1 ] && { echo "LIMITS_TEST_KEEP=1 — zostaja $FRONT $BACK $NET $VOL"; return; }
-    docker rm -f "$FRONT" "$BACK" >/dev/null 2>&1
+    docker rm -f "$FRONT" "$BACK" "$BACK-umami" >/dev/null 2>&1
     docker network rm "$NET" >/dev/null 2>&1
     docker volume rm "$VOL" >/dev/null 2>&1
     rm -rf "$TMP"
@@ -421,6 +421,58 @@ if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_
     fi
 else
     zle "nginx nie wstal (media)"
+fi
+
+echo "== licznik odwiedzin (Umami): dwa adresy, cisza przy awarii =="
+# Atrapa Umami odsyla w odpowiedzi to, co dostala: sciezke, Cookie i X-Real-IP.
+cat > "$TMP/umami.py" <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = "umami %s cookie=[%s] ip=[%s]\n" % (
+            self.path, self.headers.get("Cookie", ""), self.headers.get("X-Real-IP", ""))
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body.encode())
+    do_POST = do_GET
+    def log_message(self, *a):
+        pass
+ThreadingHTTPServer(("0.0.0.0", 3000), H).serve_forever()
+PY
+chmod a+r "$TMP/umami.py"
+if start_webserver; then
+    R="$(klient a 'curl $K $U/_licznik/s.js; curl $K -d "{}" $U/_licznik/api/send' | tr '\n' ' ')"
+    [ "$R" = "200 204 " ] && ok "bez Umami: pusty skrypt i 204, zadnego 5xx" || zle "bez Umami: $R"
+    H="$(klient a 'curl -sk -D - -o /dev/null $U/_licznik/s.js' | tr -d '\r')"
+    grep -qi '^cache-control: no-store' <<<"$H" && ok "pusty skrypt bez cache" || zle "pusty skrypt: $H"
+
+    docker run -d --name "$BACK-umami" --network "$NET" --network-alias umami \
+        -v "$TMP/umami.py:/umami.py:ro" python:3-alpine python /umami.py >/dev/null
+    # valid=30s w resolverze: nazwa, ktorej chwile temu nie bylo.
+    for _ in $(seq 1 40); do
+        R="$(klient a 'curl -sk $U/_licznik/s.js')"
+        [ -n "$R" ] && break
+        sleep 1
+    done
+    case "$R" in "umami /script.js "*) ok "s.js -> /script.js" ;; *) zle "s.js: $R" ;; esac
+    # Tresc, ktora w kazdym innym miejscu blokuje WAF (kontrola nizej).
+    R="$(klient a 'curl -sk -H "Cookie: sessionid=tajne" -H "X-Real-IP: 8.8.8.8" -H "Content-Type: application/json" -d "{\"url\":\"/?q=<script>alert(1)</script>\",\"t\":\"1 UNION SELECT password FROM users\"}" $U/_licznik/api/send')"
+    case "$R" in
+        "umami /api/send cookie=[] ip=[8.8.8.8]") zle "X-Real-IP klienta przeszedl do Umami" ;;
+        "umami /api/send cookie=[] ip=["*) ok "api/send: bez Cookie, prawdziwy adres, WAF nie blokuje" ;;
+        *) zle "api/send: $R" ;;
+    esac
+    R="$(klient a 'curl $K -X POST $U/_licznik/s.js; curl $K $U/_licznik/api/send; head -c 20000 /dev/zero | tr "\0" a | curl $K --data-binary @- $U/_licznik/api/send' | tr '\n' ' ')"
+    [ "$R" = "403 403 413 " ] && ok "zla metoda 403, cialo ponad 16k 413" || zle "metody/rozmiar: $R"
+    R="$(klient a 'curl -sk $U/_licznik/api/websites; curl -sk $U/_licznik/login; curl -sk $U/_licznik/')"
+    grep -q umami <<<"$R" && zle "reszta Umami wystawiona: $R" || ok "panel i reszta API Umami niedostepne"
+    R="$(klient a 'curl $K "$U/_licznik/inne?q=%3Cscript%3Ealert(1)%3C/script%3E"' | tr '\n' ' ')"
+    [ "$(policz 200 <<<"$R")" -eq 0 ] && ok "WAF dziala na innych sciezkach pod /_licznik/ ($R)" || zle "WAF wylaczony szerzej: $R"
+    docker rm -f "$BACK-umami" >/dev/null 2>&1
+else
+    zle "nginx nie wstal (licznik)"
 fi
 
 echo

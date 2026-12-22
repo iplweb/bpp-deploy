@@ -27,6 +27,8 @@ do kontenerów, które i tak istnieją i mają właściwe narzędzia:
 2. tar dumpu, mediów i [katalogu konfiguracyjnego](#backup-konfiguracji-env) —
    lokalnie (busybox `tar`; `/backup`, wolumen `media` i `$BPP_CONFIGS_DIR` są
    zamontowane także w orkiestratorze),
+   Dalej zrzut [statystyk odwiedzin](../monitoring/statystyki-odwiedzin.md#backup-i-odtworzenie)
+   (`umami-backup-<TS>.sql.gz`, `pg_dump` w `umami-db`; błąd to tylko adnotacja),
 3. rotacja lokalna (`DJANGO_BPP_BACKUP_KEEP_LAST`) — tylko po udanym zrzucie
    bazy i mediów, więc nieudany backup nie kasuje starych kopii,
 4. [archiwum obrazów Dockera i repozytorium](#archiwum-obrazow) — tylko przy wolnym miejscu na dysku i gdy
@@ -648,7 +650,9 @@ Wykorzystywane przy [przenosinach serwera](przenosiny-serwera.md).
 ## Co NIE jest backupowane przez `make backup`
 
 `make backup` zapisuje bazę danych, wolumen mediów i
-[katalog konfiguracyjny](#backup-konfiguracji-env). Loki/Netdata/Grafana (logi
+[katalog konfiguracyjny](#backup-konfiguracji-env). [Statystyki
+odwiedzin](../monitoring/statystyki-odwiedzin.md#backup-i-odtworzenie) zapisuje tylko
+cykl nocny (`make backup-cycle`). Loki/Netdata/Grafana (logi
 i metryki historyczne) **nie są przenoszone** — po starcie na nowym hoście zaczynają od
 pustego stanu. Jeśli zależy Ci na historii monitoringu, skopiuj dodatkowo wolumeny
 `loki_data`, `netdata_lib`, `netdata_cache` i `grafana_data` (przy zatrzymanym stacku):

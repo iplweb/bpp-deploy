@@ -840,7 +840,7 @@ test_compose_network_segmentation() {
     cfg=$(mktemp -d)
     printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\n' "$cfg" > "$cfg/.env"
     f="$cfg/config.yml"
-    if ! (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES=grobid,html2docx \
+    if ! (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES=grobid,html2docx,statystyki \
             docker compose -p bpp-compose-test config >"$f" 2>"$cfg/stderr.txt"); then
         fail "compose config nie wyrenderowal sie ($(tail -1 "$cfg/stderr.txt"))"
         rm_rf_root "$cfg"; return
@@ -848,7 +848,8 @@ test_compose_network_segmentation() {
 
     local para svc oczek jest
     for para in "grobid=sidecary" "html2docx=sidecary" "redis=dane" "dbserver=dane" \
-                "webserver=default panele" "appserver=dane default motyw-kompilator sidecary" \
+                "webserver=default panele statystyki" "umami=statystyki" \
+                "umami-db=statystyki" "umami-init=statystyki" "appserver=dane default motyw-kompilator sidecary" \
                 "workerserver=dane default sidecary" "authserver=dane default" \
                 "celerybeat=dane default" "denorm-queue=dane default" \
                 "flower=dane panele" "grafana=dane panele" "netdata=dane panele" \
@@ -866,7 +867,7 @@ test_compose_network_segmentation() {
     local sieci
     sieci="$(awk '/^networks:$/ {inb=1; next} inb && /^[a-z]/ {exit} inb' "$f")"
     local blok_sieci
-    for svc in dane sidecary motyw-kompilator; do
+    for svc in dane sidecary motyw-kompilator statystyki; do
         blok_sieci="$(printf '%s\n' "$sieci" \
             | awk -v s="^  $svc:" '$0 ~ s && !d {inb=1; next} inb && /^  [a-z]/ {inb=0; d=1} inb')"
         if [[ "$blok_sieci" == *"internal: true"* ]]; then
@@ -2300,6 +2301,8 @@ test_configure_resources() {
         fail "netdata CPU >= 1.0 (jest: '${nd_cpu}')"
     fi
     assert_file_contains "grafana cap 192m"  "GRAFANA_MEM_LIMIT=192m" "$cfg/.env"
+    assert_file_contains "umami cap 512m"    "UMAMI_MEM_LIMIT=512m"   "$cfg/.env"
+    assert_file_contains "umami-db cap 192m" "UMAMI_DB_MEM_LIMIT=192m" "$cfg/.env"
     assert_file_contains "dozzle cap 64m"    "DOZZLE_MEM_LIMIT=64m"   "$cfg/.env"
     # pgbouncer usuniety z deploymentu — configure-resources nie moze go wskrzeszac.
     assert_file_not_contains "bez limitow pgbouncera" "PGBOUNCER_" "$cfg/.env"
@@ -4718,6 +4721,67 @@ test_up_stops_consumers_first() {
     cleanup_temp
 }
 
+# Umami (statystyki odwiedzin) nie moze zatrzymac wdrozenia BPP: glowne `up --wait`
+# go nie widzi (profil), a osobny krok konczy sie zerem takze przy bledzie dockera.
+test_umami_miekki() {
+    yellow "=== Test: Umami — poza glownym up, miekki krok, wylacznik ==="
+    local t rc svc
+    t="$(mktemp -d)"
+    mkdir -p "$t/cfg"
+    for svc in umami-db umami umami-init; do
+        assert_svc_contains "$svc: za profilem statystyki" 'profiles: [statystyki]' \
+            "$(svc_block "$svc" "$REPO_DIR/docker-compose.statystyki.yml")"
+    done
+    cat > "$t/docker" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$MOCK_LOG"
+case "$*" in "compose ps"*) echo cid ;; *) exit "${MOCK_RC:-0}" ;; esac
+MOCK
+    chmod +x "$t/docker"
+
+    : > "$t/log"; rc=0
+    MOCK_LOG="$t/log" MOCK_RC=1 DOCKER="$t/docker" BPP_CONFIGS_DIR="$t/cfg" \
+        bash "$REPO_DIR/scripts/umami-up.sh" >"$t/out" 2>&1 || rc=$?
+    if [ "$rc" = 0 ] && grep -q OSTRZEZENIE "$t/out"; then
+        pass "umami-up.sh: blad dockera -> ostrzezenie i exit 0"
+    else
+        fail "umami-up.sh: blad dockera -> rc=$rc"
+    fi
+    if grep -q '^compose up -d umami-db umami umami-init$' "$t/log"; then
+        pass "umami-up.sh: brak zmiennej = wlaczone, bez --wait i --force-recreate"
+    else
+        fail "umami-up.sh: zle wywolanie: $(tr '\n' ';' < "$t/log")"
+    fi
+
+    echo 'DJANGO_BPP_UMAMI_ENABLED=0' > "$t/cfg/.env"; : > "$t/log"
+    MOCK_LOG="$t/log" DOCKER="$t/docker" BPP_CONFIGS_DIR="$t/cfg" \
+        bash "$REPO_DIR/scripts/umami-up.sh" >/dev/null 2>&1 || true
+    if grep -q '^compose rm -sf umami' "$t/log" && ! grep -q ' up \| -v' "$t/log"; then
+        pass "UMAMI_ENABLED=0: zdejmuje kontenery, nie rusza wolumenu"
+    else
+        fail "UMAMI_ENABLED=0: $(tr '\n' ';' < "$t/log")"
+    fi
+
+    # .env: wartosci powstaja raz i przezywaja kolejne make up.
+    echo 'DJANGO_BPP_HOSTNAME=a.example.org' > "$t/cfg/.env"
+    BPP_CONFIGS_DIR="$t/cfg" bash "$REPO_DIR/scripts/ensure-config-files.sh" >/dev/null 2>&1 || true
+    local pierwsze
+    pierwsze="$(grep UMAMI "$t/cfg/.env")"
+    if grep -qE '^DJANGO_BPP_UMAMI_WEBSITE_ID=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$' "$t/cfg/.env" \
+        && grep -qx 'DJANGO_BPP_UMAMI_ENABLED=1' "$t/cfg/.env"; then
+        pass "ensure-config-files: UUID v4 i wlaczone domyslnie"
+    else
+        fail "ensure-config-files: $pierwsze"
+    fi
+    BPP_CONFIGS_DIR="$t/cfg" bash "$REPO_DIR/scripts/ensure-config-files.sh" >/dev/null 2>&1 || true
+    if [ "$pierwsze" = "$(grep UMAMI "$t/cfg/.env")" ]; then
+        pass "ensure-config-files: drugi przebieg nie zmienia wartosci Umami"
+    else
+        fail "ensure-config-files: drugi przebieg zmienil wartosci Umami"
+    fi
+    rm -rf "$t"
+}
+
 # scripts/infra-files-hash.sh: suma plikow startowych dbservera w .env
 # + label w compose. Bez niej zmiana autotune po `git pull`
 # nie dotarlaby do kontenera (make up nie odtwarza ich na sile).
@@ -4960,6 +5024,7 @@ test_db_budget
 test_db_password_not_in_argv
 test_stop_db_consumers
 test_up_stops_consumers_first
+test_umami_miekki
 test_infra_files_hash
 test_env_perms
 

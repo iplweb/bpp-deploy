@@ -147,6 +147,8 @@ limit_req_log_level warn;
 limit_req_zone $binary_remote_addr zone=bpp_general:10m rate=100r/s;
 limit_req_zone $binary_remote_addr zone=bpp_admin:10m   rate=50r/s;
 limit_req_zone $binary_remote_addr zone=bpp_api:10m     rate=60r/s;
+# Licznik odwiedzin (Umami): jedno zadanie na odslone, zapas na uczelnie za NAT-em.
+limit_req_zone $binary_remote_addr zone=bpp_licznik:10m rate=20r/s;
 
 # Catch-all server block for HTTP traffic with unknown hostnames.
 # Drops connections with 444 (no response) to prevent access via raw IP or

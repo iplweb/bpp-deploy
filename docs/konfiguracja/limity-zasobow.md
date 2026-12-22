@@ -68,8 +68,10 @@ dla 6 usług (3 zmienne + `redis`/`loki`/`netdata`); pozostałe korzystają z CP
 | `dozzle` | 64m | przeglądarka logów (Go) |
 | `ofelia` | 64m | scheduler cron (Go) |
 | `autoheal` | 32m | restart kontenerów po unhealthy |
+| `umami` | 512m | [statystyki odwiedzin](../monitoring/statystyki-odwiedzin.md); pomijane przy `DJANGO_BPP_UMAMI_ENABLED=0` |
+| `umami-db` | 192m | baza statystyk; pomijana jak wyżej |
 
-Razem ≈ **4,3 GB**. Capy te są odejmowane od budżetu, a reszta trafia do usług zmiennych.
+Razem ≈ **5 GB**. Capy te są odejmowane od budżetu, a reszta trafia do usług zmiennych.
 
 ## Usługi zmienne (dzielą pulę)
 

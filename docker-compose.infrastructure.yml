@@ -274,7 +274,8 @@ services:
         condition: service_completed_successfully
     # SIECI (szczegoly: docs/architektura/sieci.md):
     #   default — appserver i authserver (jedyne backendy BPP za nginksem),
-    #   panele  — Grafana, Dozzle, Flower, Netdata (proxy za auth_request).
+    #   panele  — Grafana, Dozzle, Flower, Netdata (proxy za auth_request),
+    #   statystyki — Umami (tylko /_licznik/s.js i /_licznik/api/send).
     # Webserver NIE jest w sieci `dane` — nie widzi Redisa ani bazy.
     # Staly adres w `panele` jest potrzebny Grafanie: GF_AUTH_PROXY_WHITELIST
     # przyjmuje naglowek X-WEBAUTH-USER wylacznie z tego IP.
@@ -282,6 +283,7 @@ services:
       default:
       panele:
         ipv4_address: ${BPP_SIEC_PANELE:-10.213.250}.10
+      statystyki:
     ports:
       - 80:80
       - 443:443
@@ -458,6 +460,10 @@ networks:
       config:
         - subnet: ${BPP_SIEC_PANELE:-10.213.250}.0/24
           ip_range: ${BPP_SIEC_PANELE:-10.213.250}.128/25
+  # `statystyki` — webserver i Umami z wlasna baza (docker-compose.statystyki.yml).
+  # Umami przyjmuje dane od anonimow, wiec nie widzi nic poza swoja baza.
+  statystyki:
+    internal: true
 
 volumes:
   redis:

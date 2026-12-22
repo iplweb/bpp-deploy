@@ -458,6 +458,15 @@ dbserver` albo `make refresh` (zatrzymuje i odtwarza cały stack).
 Zmiana pliku startowego (wtedy `pgbouncer/entrypoint.sh`) → komunikat
 `pliki startowe … zmienione` i odtworzenie usług (47 s, 0 błędów).
 
+## Umami za profilem {#umami-za-profilem}
+
+`umami*` są włączone domyślnie, a mimo to mają `profiles: [statystyki]`.
+`docker compose up --wait` kończy się błędem, gdy którakolwiek usługa jest niezdrowa,
+więc bez profilu padnięty licznik zatrzymywałby `make up` przed sprzątaniem
+i bramką. Stawia je `scripts/umami-up.sh` (zawsze kod 0), a
+`post-deploy-check.sh` wypisuje dla nich tylko uwagę. `stop`, `rm` i `down` muszą
+podawać `--profile statystyki`, inaczej Compose tych usług nie rusza.
+
 ## Testy
 
 ```bash

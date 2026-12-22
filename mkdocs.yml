@@ -114,6 +114,7 @@ nav:
       - Netdata i alerty ntfy: monitoring/netdata-alerty.md
       - Wolne zapytania (slow queries): monitoring/slow-queries.md
       - Dashboardy Grafany: monitoring/dashboardy-grafany.md
+      - Statystyki odwiedzin (Umami): monitoring/statystyki-odwiedzin.md
   - Architektura:
       - Usługi i przepływ danych: architektura/uslugi.md
       - Sieci Dockera: architektura/sieci.md

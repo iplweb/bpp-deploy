@@ -40,6 +40,7 @@ Operator topics and their canonical pages:
 - Backups / server migration: `docs/eksploatacja/backup-i-rclone.md`, `docs/eksploatacja/przenosiny-serwera.md`
 - Monitoring / logging / slow queries: `docs/monitoring/*`
 - Services / healthchecks / Ofelia jobs: `docs/architektura/*`
+- Visit statistics (Umami, `/_licznik/`, privacy paragraph): `docs/monitoring/statystyki-odwiedzin.md`
 - Rate limiting (nginx, per-tier `limit_req`): `docs/architektura/rate-limiting.md`
 - Edge hardening (nginx, `server_tokens`, blokady `*.php`/CMS/`{{…}}`, timeouty): `docs/architektura/utwardzenie-brzegu.md`
 - WAF (ModSecurity + OWASP CRS, wykluczenia reguł): `docs/architektura/waf.md`
@@ -258,6 +259,10 @@ The webserver parses internet traffic, so it must not carry `SECRET_KEY`/DB pass
 ### Docker networks — `dane` / `sidecary` / `panele`
 
 Services are segmented (`docs/architektura/sieci.md`): Redis + local `dbserver` only on internal `dane`; GROBID + html2docx only on internal `sidecary` (with appserver/workerserver); panels + webserver on `panele`. **A service without `networks:` sees neither Redis nor the DB** — a new DB/Redis client must list `dane` (+ `default` for internet). Grafana trusts `X-WEBAUTH-USER` only from webserver's fixed IP (`${BPP_SIEC_PANELE:-10.213.250}.10`, dynamic pool `.128/25`) and has Basic Auth + login form off — **don't re-enable basic auth** (the built-in `admin` has the image default password, any container on `panele` would walk in). External-DB sentinel stays on `default` (needs egress); Grafana/Netdata reach an external DB via `panele` (not internal). Guarded by `test_compose_network_segmentation`.
+
+### Umami — profile `statystyki`, on by default
+
+`umami`, `umami-db`, `umami-init` sit behind a Compose profile ON PURPOSE: `up --wait` fails on any unhealthy service, and statistics must never stop a BPP deploy. They are started by the soft step `scripts/umami-up.sh` (always exit 0; off = `DJANGO_BPP_UMAMI_ENABLED=0`). **Don't** drop the profile, add `--wait`, or make a BPP service depend on them; `stop`/`rm`/`down` need `--profile statystyki`. nginx exposes exactly two paths (`/_licznik/s.js`, `/_licznik/api/send`) and answers empty/204 when Umami is down — don't widen to a prefix (login and API would go public). Guarded by `test_umami_miekki` and `scripts/test-nginx-limits.sh`.
 
 ### Redis password — opt-in `DJANGO_BPP_REDIS_PASSWORD`
 

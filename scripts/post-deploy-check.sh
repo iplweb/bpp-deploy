@@ -59,9 +59,17 @@ fi
 # <service>\t<state>\t<health>. Problem = health unhealthy LUB state restarting.
 problems="$(printf '%s\n' "$ps_out" \
 	| awk -F'\t' '
+		# Umami (statystyki odwiedzin) nie zatrzymuje wdrozenia - osobna uwaga nizej.
+		$1 ~ /^umami(-|$)/ { next }
 		$3 == "unhealthy" || $2 == "restarting" {
 			printf "  - %s (state=%s%s)\n", $1, $2, ($3 == "" ? "" : ", health=" $3)
 		}')"
+
+umami="$(printf '%s\n' "$ps_out" \
+	| awk -F'\t' '$1 ~ /^umami(-|$)/ && ($3 == "unhealthy" || $2 == "restarting") { printf " %s", $1 }')"
+if [ -n "$umami" ]; then
+	echo "UWAGA: statystyki odwiedzin nie dzialaja (${umami# }) - BPP dziala normalnie. Sprawdz: make umami-panel" >&2
+fi
 
 if [ -z "$problems" ]; then
 	echo "✓ Wszystkie uslugi zdrowe."

@@ -153,6 +153,8 @@ out=""
 while [ $# -gt 0 ]; do
     case "$1" in -f) out="$2"; shift 2 ;; *) shift ;; esac
 done
+# Bez -f: zrzut bazy Umami na stdout (krok 2b').
+[ -n "$out" ] || { printf 'zrzut-umami\n'; exit 0; }
 mkdir -p "$out"; printf 'dump' > "$out/toc.dat"
 exit 0
 MOCK
@@ -511,6 +513,23 @@ fi
 # ==========================================================================
 # 4. Krok 5 — retencja zdalna
 # ==========================================================================
+echo
+echo "3c. backup-cycle krok 2b' — statystyki odwiedzin (Umami)"
+MOCK_YM=2026-08 KEEP_MONTHS_ENV=0 run_cycle
+assert_eq "0" "$CYCLE_RC" "cykl ze statystykami konczy sie sukcesem"
+UM_NEW="$(find "$CYCLE_WORK/backup" -maxdepth 1 -name 'umami-backup-*.sql.gz' | sed -n '1p')"
+assert_eq "zrzut-umami" "$(gzip -dc "${UM_NEW:-/dev/null}" 2>/dev/null)" "umami-backup-<TS>.sql.gz zawiera zrzut"
+
+MOCK_YM=2026-08 KEEP_MONTHS_ENV=0 MOCK_FAIL_ON=exec-umami-db run_cycle
+assert_eq "0" "$CYCLE_RC" "MUTACYJNY: blad zrzutu statystyk NIE wywraca cyklu"
+assert_contains "$(cat "$CYCLE_LOG")" "statystyki=BLAD" "blad zrzutu statystyk: adnotacja"
+assert_eq "" "$(find "$CYCLE_WORK/backup" -maxdepth 1 -name 'umami-backup-*')" \
+    "blad zrzutu statystyk: zadnego urwanego pliku"
+
+MOCK_YM=2026-08 KEEP_MONTHS_ENV=0 IMAGES_FILE="DJANGO_BPP_UMAMI_ENABLED=0" run_cycle
+assert_contains "$(cat "$CYCLE_LOG")" "statystyki=wylaczone" "UMAMI_ENABLED=0: bez zrzutu"
+assert_not_contains "$(cat "$RECORD")" "service=umami-db" "UMAMI_ENABLED=0: kontener nie szukany"
+
 echo
 echo "4. backup-cycle krok 5 — retencja zdalna"
 

@@ -225,6 +225,22 @@ if [ -f "$_ENV" ]; then
     _ensure_var DJANGO_BPP_MEDIA_ROOT "/mediaroot" \
         "  + dopisano brakujace DJANGO_BPP_MEDIA_ROOT=/mediaroot w .env"
 
+    # Statystyki odwiedzin (Umami, docker-compose.statystyki.yml). Hasla hex, bo
+    # haslo bazy wchodzi do URL-a. WEBSITE_ID czyta tez BPP: ten sam identyfikator
+    # ma strona zakladana przez umami-init. Nie zmieniaj go - statystyki zaczna
+    # sie od zera. Wylaczenie: DJANGO_BPP_UMAMI_ENABLED=0 (nie pusty identyfikator,
+    # ten zostanie wygenerowany na nowo).
+    _ensure_secret UMAMI_DB_PASSWORD "$(openssl rand -hex 24)"
+    _ensure_secret UMAMI_APP_SECRET "$(openssl rand -hex 32)"
+    _ensure_secret UMAMI_ADMIN_PASSWORD "$(openssl rand -hex 16)"
+    # UUID v4 z openssl: uuidgen nie ma w Git Bash ani w minimalnym Debianie.
+    _um_hex="$(openssl rand -hex 16)"
+    _ensure_var DJANGO_BPP_UMAMI_WEBSITE_ID \
+        "${_um_hex:0:8}-${_um_hex:8:4}-4${_um_hex:13:3}-a${_um_hex:17:3}-${_um_hex:20:12}" \
+        "  + wygenerowano DJANGO_BPP_UMAMI_WEBSITE_ID (statystyki odwiedzin)"
+    _ensure_var DJANGO_BPP_UMAMI_ENABLED "1" \
+        "  + wlaczono statystyki odwiedzin Umami (DJANGO_BPP_UMAMI_ENABLED=1; wylaczysz ustawiajac 0)"
+
     # Retencja Loki: wyciagnieta z local-config.yaml do .env, zeby ten plik mogl
     # przejsc na force-sync (patrz komentarz przy copy_always wyzej).
     #

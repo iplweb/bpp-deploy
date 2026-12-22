@@ -301,6 +301,12 @@ Obecnie jest ich dwanaście:
   z serwerem" — zwykły eksport z Zotero z polem `file` zapalał `932235`.
   Szczegóły: [Importer publikacji](#importer-publikacji).
 
+- **`id:10022` — licznik odwiedzin poza inspekcją.** Dokładnie dwa adresy,
+  `/_licznik/s.js` i `/_licznik/api/send`. Ciało niesie adresy stron, tytuły
+  publikacji i frazy wyszukiwania, czyli dowolny tekst przy każdej odsłonie.
+  Metodę, rozmiar i tempo pilnuje nginx; inne ścieżki pod `/_licznik/` mają pełny
+  WAF. Patrz [Statystyki odwiedzin](../monitoring/statystyki-odwiedzin.md).
+
 Reguły 10002 i 10003 schodzą dla swoich ścieżek do `ctl:ruleEngine=DetectionOnly`:
 trafienia nadal trafiają do audit logu (i posłużą do napisania precyzyjnych
 wykluczeń), ale nikomu nie urywają połączenia. To **tępe narzędzie na start** —
