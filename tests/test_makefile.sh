@@ -4784,6 +4784,12 @@ MOCK
         fail "sekrety Umami widoczne w:$zle_sekrety"
     fi
 
+    if svc_block umami "$REPO_DIR/docker-compose.statystyki.yml" | grep -q 'FAVICON_URL: /umami/'; then
+        pass "panel Umami nie pobiera ikon z zewnatrz"
+    else
+        fail "panel Umami pobiera ikony z DuckDuckGo (brak FAVICON_URL)"
+    fi
+
     # make umami-panel: adres z .env, bez hasla.
     printf '#!/bin/sh\necho abc\n' > "$t/docker-ok"; chmod +x "$t/docker-ok"
     printf 'DJANGO_BPP_HOSTNAMES=a.example.org,b.example.org\nUMAMI_ADMIN_PASSWORD=sekret\n' > "$t/cfg/.env"
