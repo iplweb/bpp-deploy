@@ -101,11 +101,11 @@ Linie takie jak poniższa trafiają do Loki jako goły tekst — jedyne, co z ni
 wyciągamy, to `detected_level=error` z nginksowego `[error]`:
 
 ```
-2026/08/03 22:08:14 [error] 566#566: *3 [client 78.30.111.25] ModSecurity:
+2026/08/03 22:08:14 [error] 566#566: *3 [client 203.0.113.25] ModSecurity:
 Access denied with code 403 (phase 2). (...) [file "(...)REQUEST-949-BLOCKING-EVALUATION.conf"]
 [line "222"] [id "949110"] [msg "Inbound Anomaly Score Exceeded (Total Score: 10)"]
 [severity "0"] [ver "OWASP_CRS/4.28.0"] [tag "modsecurity"] [tag "anomaly-evaluation"]
-[tag "OWASP_CRS"] [hostname "publikacje-test.up.lublin.pl"] [uri "/"]
+[tag "OWASP_CRS"] [hostname "bpp.example.edu.pl"] [uri "/"]
 [unique_id "17857948943.999347"] (...) request: "GET /?get=/etc/passwd HTTP/2.0"
 ```
 

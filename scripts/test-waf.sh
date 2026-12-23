@@ -11,7 +11,7 @@
 #   PASS  — zadanie ma dojsc do backendu i dostac 200 "pass".
 #
 # Payloady ataku to PRAWDZIWE proby z lipca 2026 (sqlmap przeciwko
-# publikacje.up.lublin.pl), nie wymyslone przyklady.
+# instalacji produkcyjnej), nie wymyslone przyklady.
 #
 # Nie dotyka niczego poza wlasna siecia i wlasnymi kontenerami. Nie wymaga
 # .env ani dzialajacej instalacji BPP.
@@ -124,7 +124,7 @@ cat > "$TMP/html/zrodlo-doi.html" <<'DOI'
 </body></html>
 DOI
 
-# FD#612 (bpp.apoz.edu.pl, 2026-11-21): lista kolejki eksportu PBN pokazuje
+# FD#612 (2026-11-21): lista kolejki eksportu PBN pokazuje
 # naglowek bledu "HttpException: HTTP 400" i traceback z klienta PBN. Goly wpis
 # `HttpException` w asp-dotnet-errors.data zapalal 950150 ("ASP.NET exception
 # leakage") i urywal strone. Wyklucza to regula 10018 — tylko na ekranach PBN.
@@ -505,7 +505,7 @@ LACZNIE=$(( ${#PRZYPADKI[@]} + 2 + 5 ))
 # wazniejsze, jej rozstrzygniecie liczy KAZDY kod HTTP jako PASS — czyli 403
 # od ModSecurity przeszloby tam jako sukces. Regresja bylaby niewidoczna.
 #
-# CO SIE STALO NA PRODUKCJI (publikacje-test.up.lublin.pl, 2026-08-05): kazdy
+# CO SIE STALO NA INSTALACJI TESTOWEJ (2026-08-05): kazdy
 # POST na /grafana/api/ds/query wracal z 403, wiec KAZDY panel KAZDEGO
 # dashboardu pokazywal "No data". Zapalala go zmienna `$level` przy
 # "Log Level = All", ktora rozwija sie do `detected_level=~"critical|debug|..."`
@@ -751,7 +751,7 @@ done
 # --------------------------------------------------------------------------
 # Regula 10011: tytul raportu multiseek (`suggested-title`, `value`)
 # --------------------------------------------------------------------------
-# Zgloszenie 2026-09-13 (publikacje.up.lublin.pl): "Szukaj publikacji" na
+# Zgloszenie 2026-09-13: "Szukaj publikacji" na
 # stronie jednostki -> 444. Szablon wstawia do `suggested-title` nazwe
 # jednostki, a ta brzmi "... [09.2024...] (WBIOTECH)" — `[...]` + `(...)`
 # to dla 933210 wywolanie funkcji PHP. Uzasadnienie w komentarzu przy 10011.
@@ -806,7 +806,7 @@ done
 # --------------------------------------------------------------------------
 # Regula 10012: ciasteczko PostHoga z dashboardu Netdaty
 # --------------------------------------------------------------------------
-# Zgloszenie 2026-09-25 (bpp.ihit.waw.pl): po wizycie w /netdata/ przegladarka
+# Zgloszenie 2026-09-25: po wizycie w /netdata/ przegladarka
 # nie otwiera JUZ ZADNEJ strony serwisu, lacznie z `GET /` — kazde zadanie
 # konczy sie 444. Dashboard Netdaty (JS z ich frontendu, DISABLE_TELEMETRY tego
 # nie wylacza) ustawia na CALA domene ciasteczko `ph_phc_<klucz>_posthog`

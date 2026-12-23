@@ -102,7 +102,7 @@ ukrytych nie przejdzie jako zielona.
 ## Limit globalny {#limit-globalny}
 
 Limity per IP nic nie dają, gdy ruch jest rozłożony na tysiące adresów.
-**27 września 2026** na `publikacje.up.lublin.pl` scraper puszczony przez sieć
+**27 września 2026** na jednej z instalacji scraper puszczony przez sieć
 rezydencjalnych proxy (**~6800 różnych IP, średnio jedno żądanie na adres**,
 osiem podrobionych user-agentów Chrome, zero pobrań z `/static/`) rozkręcał się
 od rana do **~2000 żądań/min**. Appserver przyjmował wszystko naraz, każde
@@ -239,8 +239,8 @@ wygląda na adres, jest pomijany z ostrzeżeniem (nie kładzie nginksa).
 
 ## Spowalnianie per IP {#spowalnianie-per-ip}
 
-**18 października 2026** na `publikacje.up.lublin.pl` jeden adres uczelni
-(`adm.up.lublin.pl`) zaciągał całą bazę przez API: pojedynczo
+**18 października 2026** na jednej z instalacji jeden adres z sieci uczelni
+zaciągał całą bazę przez API: pojedynczo
 `/api/v1/autor/<id>/`, ok. 24 żądań/s bez przerwy, a po każdym 429 **od razu
 ponawiał**. Miał **99,7%** odmów puli globalnej, a 429 dostawało rykoszetem
 55 innych adresów, w tym roboty wyszukiwarek. Podniesienie limitu globalnego dałoby
