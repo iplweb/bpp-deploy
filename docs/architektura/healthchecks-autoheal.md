@@ -29,6 +29,12 @@
   inaczej fallback na starą `healthcheck_broker.py` (cold-import + broker connect)
   dla wstecznej zgodności z pinowanym starym obrazem. Wcześniej sama broker-sonda
   pod niskim capem CPU trwała 4–10 s i wydłużała start celerybeat do ~218 s.
+- `workerserver` — `celery inspect ping` przez brokera Redis (flapuje, gdy
+  połączenie z brokerem się zrywa). Ping importuje całe Django (1,1–2,9 s), więc
+  po udanym sonda przez minutę tylko sprawdza znacznik `/tmp/bpp-worker-zdrowy`;
+  nieudany ping jest powtarzany co 10 s. Po restarcie kontenera znacznik jest
+  nieważny. Zawieszonego workera autoheal wykrywa najpóźniej po ok. 3,5 min
+  (minuta znacznika + 5 nieudanych prób).
 - `dbserver` w trybie [bazy zewnętrznej](../konfiguracja/baza-zewnetrzna.md)
   (wartownik) — `psql … -c 'select 1'` do prawdziwej bazy z danymi z `.env`,
   **nie** `pg_isready`. `pg_isready` mówi „accepting connections" także wtedy,
@@ -47,8 +53,6 @@
 
 - `dbserver` — `pg_isready`
 - `appserver` — HTTP
-- `workerserver` — `celery inspect ping` via Redis broker
-  (flapuje, gdy połączenie z brokerem się zrywa)
 - `celerybeat` — `healthcheck_beat.py` (świeżość heartbeatu); nadpisywany przez
   `test:` na poziomie Compose (patrz wyżej)
 - `denorm-queue` — `pgrep -f denorm_queue`

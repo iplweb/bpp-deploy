@@ -46,16 +46,20 @@ nadwyżkę między pozostałe usługi zmienne. Możesz wrócić w każdej chwili
     **miękki** (throttling bez zabijania). RAM ustawiaj z zapasem.
 
 Wynik ląduje w `$BPP_CONFIGS_DIR/.env` jako `DBSERVER_MEM_LIMIT`, `REDIS_MEM_LIMIT` itd.
-oraz `REDIS_MAXMEMORY` (≈80% limitu Redisa, żeby eviction `allkeys-lru` wyprzedził
+oraz `REDIS_MAXMEMORY` (≈80% limitu Redisa, żeby eviction `volatile-lru` wyprzedził
 OOM kill). `.env` staje się jednym źródłem prawdy dla limitów RAM. CPU jest zapisywane
 dla 6 usług (3 zmienne + `redis`/`loki`/`netdata`); pozostałe korzystają z CPU z compose.
-`netdata` ma minimum **1.0 CPU** — niższej wartości kreator nie przyjmie.
+`netdata` i `redis` mają minimum **1.0 CPU** — niższej wartości kreator nie przyjmie,
+a `make up` podnosi niższe `NETDATA_CPU_LIMIT`/`REDIS_CPU_LIMIT` zapisane w `.env`.
+Redis obsługuje jednym wątkiem sesje, cache i kolejkę zadań: przy limicie 0,3–0,7 CPU
+bywał na produkcji zatrzymywany (do 3,7% okresów CFS, pomiar z 2026-12-22). To górny
+limit, nie rezerwacja — bezczynny Redis nie zabiera rdzenia.
 
 ## Usługi ze stałym capem
 
 | Serwis | RAM | Uwagi |
 |---|---|---|
-| `redis` | 1g | broker + cache + result backend; `REDIS_MAXMEMORY` (`allkeys-lru`) ≈ 80% limitu |
+| `redis` | 1g | broker + cache + result backend; `REDIS_MAXMEMORY` ≈ 80% limitu; `volatile-lru` — przy braku pamięci znikają tylko klucze z terminem ważności, nigdy kolejki Celery; **minimum 1.0 CPU** |
 | `netdata` | 768m | dbengine + auto-discovery; **minimum 768m i 1.0 CPU** (podniesione z 320m; `make up` samo podnosi niższe wartości w `.env`) — patrz uwaga niżej o retencji |
 | `authserver` | 320m | Django + gunicorn (SSO) |
 | `celerybeat` | 480m | scheduler — pojedynczy proces; podniesione z 320m (Django + broker potrafiły dobić do twardego capu → OOM) |

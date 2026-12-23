@@ -316,17 +316,21 @@ if [ -f "$_ENV" ]; then
             echo "  ! OSTRZEZENIE: nie rozumiem NETDATA_MEM_LIMIT='${_nd_mem}' w .env - zostawiam (minimum to 768m)" >&2
         fi
     fi
-    _nd_cpu="$(grep -E '^NETDATA_CPU_LIMIT=' "$_ENV" | tail -1 | cut -d= -f2- | tr -d '\r' || true)"
-    if [ -n "$_nd_cpu" ]; then
-        if [[ "$_nd_cpu" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-            if LC_ALL=C awk -v v="$_nd_cpu" 'BEGIN { exit (v < 1.0) ? 0 : 1 }'; then
-                _set_existing_var NETDATA_CPU_LIMIT 1.0
-                echo "  ~ podniesiono NETDATA_CPU_LIMIT z ${_nd_cpu} do minimum 1.0"
+    # Redis: ten sam mechanizm i ten sam powod. configure-resources wpisywal
+    # REDIS_CPU_LIMIT=0.3-0.9 (7,5% puli), a jednowatkowy Redis dlawiony przez
+    # CFS zatrzymuje kazde zadanie BPP (sesja, cache, kolejka).
+    for _cpu_var in NETDATA_CPU_LIMIT REDIS_CPU_LIMIT; do
+        _cpu_val="$(grep -E "^${_cpu_var}=" "$_ENV" | tail -1 | cut -d= -f2- | tr -d '\r' || true)"
+        [ -n "$_cpu_val" ] || continue
+        if [[ "$_cpu_val" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            if LC_ALL=C awk -v v="$_cpu_val" 'BEGIN { exit (v < 1.0) ? 0 : 1 }'; then
+                _set_existing_var "$_cpu_var" 1.0
+                echo "  ~ podniesiono ${_cpu_var} z ${_cpu_val} do minimum 1.0"
             fi
         else
-            echo "  ! OSTRZEZENIE: nie rozumiem NETDATA_CPU_LIMIT='${_nd_cpu}' w .env - zostawiam (minimum to 1.0)" >&2
+            echo "  ! OSTRZEZENIE: nie rozumiem ${_cpu_var}='${_cpu_val}' w .env - zostawiam (minimum to 1.0)" >&2
         fi
-    fi
+    done
 
     # BPP_BACKUP_PG_IMAGE nie jest tu juz samouzdrawiana - zmienna jest MARTWA
     # od 2026-09. Byla potrzebna, gdy backup-runner wspoldzielil obraz Postgresa
