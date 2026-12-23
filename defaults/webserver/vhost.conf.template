@@ -53,7 +53,7 @@ server {
     http2 on;
     # HTTP/3 wylaczony dla przegladarek: upload plikow po h3 w nginx jest
     # bardzo wolny (PDF 1,2 MB z Firefoksa: ~60-110 s po h3, ~1 s po h2 z tej
-    # samej sieci; publikacje.up.lublin.pl i -test, 2026-12-06). Wiekszy
+    # samej sieci; instalacja produkcyjna i testowa, 2026-12-06). Wiekszy
     # http3_stream_buffer_size nie pomogl. `Alt-Svc: clear` kasuje zapamietane
     # przez przegladarki h3 (wczesniej reklamowane z ma=86400), wiec wracaja
     # na h2. `listen ... quic` zostaje, zeby przegladarki, ktore jeszcze maja

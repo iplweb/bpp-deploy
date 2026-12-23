@@ -9,7 +9,7 @@ Przegląd 30 dni Rollbara (5.07–3.08.2026, 8 492 wystąpienia) pokazał, że
 **7 817 z nich to `Http404`**, a znacząca część tego nie jest ruchem
 użytkowników:
 
-- **2 165 żądań to skan SQL injection** (sqlmap) na `publikacje.up.lublin.pl`,
+- **2 165 żądań to skan SQL injection** (sqlmap) na jednej z instalacji,
   w trzech dobach: 13.07 (450), 23.07 (375), 27.07 (1 340). Payloady w
   parametrze `_export=` na `/nowe_raporty/autor/…`: `UNION ALL SELECT`,
   `UPDATEXML(…CONCAT(0x7e…))`, `(SELECT … FROM(SELECT COUNT(*)…))`.
@@ -250,7 +250,7 @@ miejsca").
    z upływem czasu — im wcześniej ruszy, tym więcej zdąży zebrać, zanim
    będzie potrzebna.
 3. **Faza 1, noga 1:** eksport 30 dni logu z Loki (produkcja o największym
-   ruchu — `bpp.apoz.edu.pl` albo `publikacje.up.lublin.pl`), odtworzenie
+   ruchu), odtworzenie
    przeciwko drugiemu, niepublicznemu stagingowi.
 4. **Faza 1, noga 2:** scenariusze POST przeciwko niepublicznemu stagingowi.
 5. **Faza 2:** wykluczenia wynikające z nóg 1–3, `On` na stagingu, potem

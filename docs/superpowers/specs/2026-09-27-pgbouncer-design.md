@@ -11,7 +11,7 @@ Data: 2026-09-27 · Status: kształt zatwierdzony; wersja 3 po dwóch rundach re
 Przyspieszyć odpowiedzi appservera, usuwając większość kosztu nawiązywania
 połączenia z PostgreSQL przy **każdym** żądaniu HTTP.
 
-### Pomiar, który to uzasadnia (publikacje.up.lublin.pl, 2026-09-27)
+### Pomiar, który to uzasadnia (instalacja produkcyjna, 2026-09-27)
 
 Z kontenera `appserver`, 30 prób, mediany:
 
@@ -317,7 +317,7 @@ dominuje pozostały koszt, osobna decyzja.
 ## Kryteria akceptacji
 
 - testy statyczne i `make test-pgbouncer` zielone lokalnie i w CI;
-- na publikacje.up.lublin.pl po wdrożeniu: mediana czasu `connect` + pierwsze
+- na mierzonej instalacji po wdrożeniu: mediana czasu `connect` + pierwsze
   zapytanie jest **co najmniej 3× niższa** niż dziś (27,7 ms), a mediana
   `request_time` w access logu nie rośnie;
 - `make doctor` i bramka zdrowia `make up` zielone.
@@ -345,5 +345,5 @@ dominuje pozostały koszt, osobna decyzja.
 Celery przez pulę; tryb `transaction`; TLS do bazy; kolektor netdata dla
 pgbouncera; konsola admina (`admin_users`); `.gitattributes` z `*.sh eol=lf`
 (problem istniejący, dotyczy też `dbserver/*.sh`); sprzątanie zdublowanych
-zmiennych `DJANGO_BPP_DB_*` w `.env` na publikacje.up.lublin.pl (osobno, przed
+zmiennych `DJANGO_BPP_DB_*` w `.env` na mierzonej instalacji (osobno, przed
 wdrożeniem).

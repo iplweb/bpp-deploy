@@ -506,7 +506,7 @@ na brzegu ([Utwardzenie brzegu](utwardzenie-brzegu.md)).
 
 ### `HttpException` z PBN — reguła 10018 {#httpexception-pbn}
 
-Zgłoszenie FD#612 (bpp.apoz.edu.pl, 2026-11-21): „Do kolejki eksportu nie da
+Zgłoszenie FD#612 (2026-11-21): „Do kolejki eksportu nie da
 się dostać, nie ma takiego adresu". Powtarzalne, u dwóch użytkowników.
 
 Django oddawał `200`, a WAF urywał odpowiedź w `phase:4`:
@@ -886,8 +886,8 @@ strzeli — dopisać ją tutaj **po zmierzeniu**".
 
 ### Drugie zgłoszenie (2026-08-23) — trzy kolejne reguły w jedenaście dni
 
-Ludzie znów nie mogli zapisywać prac. Pomiar na produkcji (`bpp.umlub.pl`,
-audit log z Loki, okno 7 dni) pokazał, że `/admin/` dzieli się na **dwie
+Ludzie znów nie mogli zapisywać prac. Pomiar na instalacji produkcyjnej
+(audit log z Loki, okno 7 dni) pokazał, że `/admin/` dzieli się na **dwie
 rozłączne populacje**, a granica biegnie dokładnie po liczbie segmentów ścieżki.
 
 **Głębokie — `/admin/<app>/<model>/…` — 160 blokad, w 100% fałszywe alarmy:**
@@ -1003,8 +1003,8 @@ i `932115` działają bez zmian.
     273× na `/bpp/autorzy` — ale to inny problem, z własnym wyzwalaczem,
     i nie załatwia go wykluczenie dla `/admin/`.
 
-    **Stan na 2026-08-23, jedna instancja (`bpp.umlub.pl`).** 2026-09-13
-    `933210` zablokowało na `publikacje.up.lublin.pl` publiczne
+    **Stan na 2026-08-23, jedna instancja.** 2026-09-13
+    `933210` zablokowało na innej instalacji publiczne
     `/bpp/build_search/` — inna uczelnia, inne nazwy jednostek. Patrz
     [reguła 10011](#tytul-raportu).
 
@@ -1105,7 +1105,7 @@ nazwie jednostki przechodziła, niczego nie dowodząc.
 Po wejściu w `/netdata/` przeglądarka **nie otwiera już żadnej strony**
 serwisu — `GET /` też kończy się `444`, a w logach Django nie ma nic.
 Inna przeglądarka albo okno prywatne działa normalnie. Zgłoszenie
-2026-09-25 (`bpp.ihit.waw.pl`), w audit logu:
+2026-09-25, w audit logu:
 
 ```
 942290 Finds basic MongoDB SQL injection attempts
@@ -1634,7 +1634,7 @@ Nie wymaga `.env`, działającej instalacji ani sieci produkcyjnej; sprząta po
 sobie własne kontenery i sieć.
 
 Payloady ataku to **prawdziwe próby z lipca 2026** (sqlmap przeciwko
-`publikacje.up.lublin.pl`), nie wymyślone przykłady. Po stronie „ma przejść"
+instalacji produkcyjnej), nie wymyślone przykłady. Po stronie „ma przejść"
 siedzą realne wzorce ruchu BPP: eksporty raportów z sortowaniem, wyszukiwanie
 tekstem zawierającym angielskie `select … from`, DjangoQL, `dbtemplates`.
 

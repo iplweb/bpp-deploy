@@ -797,7 +797,7 @@ Włączone domyślnie, bez żadnej zmiany w `.env`.
 ## Po co
 
 Django w appserverze otwiera nowe połączenie z bazą przy **każdym** żądaniu
-i zamyka je na końcu. Pomiar na publikacje.up.lublin.pl (27.09.2026): samo
+i zamyka je na końcu. Pomiar na instalacji produkcyjnej (27.09.2026): samo
 połączenie kosztowało **18 ms**, a pierwsze zapytanie na świeżym połączeniu
 kolejne ~8 ms (zimny cache katalogu) — przy medianie całego żądania 100 ms.
 
@@ -972,4 +972,4 @@ Expected: wszystkie joby `pass`. NIE merguj bez zgody użytkownika.
 
 - [ ] **Step 4: Pomiar na produkcji — POZA tym planem**
 
-Wdrożenie na publikacje.up.lublin.pl i pomiar przed/po (kryterium: `connect` + pierwsze zapytanie ≥ 3× szybciej niż 27,7 ms, mediana `request_time` nie rośnie) wykonuje się dopiero po merge'u i na wyraźne polecenie użytkownika. Przed wdrożeniem posprzątać zdublowane `DJANGO_BPP_DB_*` w `.env` tamtej instalacji.
+Wdrożenie na mierzonej instalacji i pomiar przed/po (kryterium: `connect` + pierwsze zapytanie ≥ 3× szybciej niż 27,7 ms, mediana `request_time` nie rośnie) wykonuje się dopiero po merge'u i na wyraźne polecenie użytkownika. Przed wdrożeniem posprzątać zdublowane `DJANGO_BPP_DB_*` w `.env` tamtej instalacji.

@@ -264,7 +264,7 @@ Z `restart: always` demon Dockera przy każdym swoim starcie (reboot, aktualizac
 pakietu docker z apt) podnosi **każdy** kontener, także zatrzymany celowo przez
 `docker compose stop`. Robi to wszystko naraz, bez kolejności z `depends_on`, a
 appserver, który wstanie przed Redisem, sypie błędami (GlitchTip BPP-5F, 2026-12-18:
-reboot bpp.umlub.pl przy aktualizacji systemu). Do tego zatrzymanie na czas prac
+reboot serwera przy aktualizacji systemu). Do tego zatrzymanie na czas prac
 serwisowych nie przeżywało rebootu.
 
 `unless-stopped` różni się od `always` tylko tym jednym przypadkiem: kontener

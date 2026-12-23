@@ -219,7 +219,7 @@ przy zapytaniach analitycznych liczonych w sekundach. PostgreSQL włącza go, gd
 BPP trwają zwykle kilkadziesiąt milisekund, ale planer potrafi ich koszt mocno
 przeszacować. Wtedy sama kompilacja trwa dłużej niż wykonanie.
 
-Pomiar na kopii bazy UMLub (grudzień 2026, PostgreSQL 18, pusty cache):
+Pomiar na kopii dużej bazy produkcyjnej (grudzień 2026, PostgreSQL 18, pusty cache):
 
 | Strona / raport | Bez JIT | Z JIT |
 |---|---|---|
@@ -263,7 +263,7 @@ Pomiar powtórz, gdy zajdzie któraś z tych zmian:
    agregaty po całej bibliografii, przepisanie ewaluacji albo raportu slotów na
    SQL zbiorczy, widoki zmaterializowane, eksporty liczone w bazie. JIT pomaga tam,
    gdzie jedno zapytanie przez sekundy liczy wyrażenia na milionach wierszy.
-3. **Klient wielokrotnie większy od UMLub** (rząd wielkości więcej rekordów lub
+3. **Baza wielokrotnie większa od mierzonej** (rząd wielkości więcej rekordów lub
    autorów).
 
 **Warunek włączenia:** zmierzony zysk co najmniej 20% czasu całej operacji, na którą

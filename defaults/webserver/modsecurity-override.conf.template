@@ -176,7 +176,7 @@ SecRule REQUEST_FILENAME "@rx ^/(grafana|dozzle|flower|netdata|umami)/" \
 # zapala sie na KAZDYM zadaniu HTTP/3, samo z siebie osiaga prog anomalii (5)
 # i 949110 blokuje wszystko. Nie tylko ataki — zwykle `GET /`.
 #
-# Zmierzone 2026-08-03 na publikacje-test.up.lublin.pl i odtworzone lokalnie na
+# Zmierzone 2026-08-03 na instalacji testowej i odtworzone lokalnie na
 # tym samym obrazie i tej samej konfiguracji, klientem curl z HTTP/3: audit log
 # pokazuje `"http_version":"3.0"` i liste naglowkow BEZ `host`, mimo ze klient
 # wyslal `Host:` — dowod, ze gubi go konektor, a nie klient.
@@ -220,7 +220,7 @@ SecRule REQUEST_PROTOCOL "@rx ^(HTTP/)?[23]\." \
 # Wykluczenie punktowe tej klasy nie domknie: kazde kolejne pole dashboardu
 # dokłada nowy zestaw regul do wyłączenia.
 #
-# POTWIERDZONY PRZYPADEK (produkcja publikacje-test.up.lublin.pl, 2026-08-05):
+# POTWIERDZONY PRZYPADEK (instalacja testowa, 2026-08-05):
 # KAZDY POST na /grafana/api/ds/query konczyl sie 403, a wiec KAZDY panel
 # kazdego dashboardu pokazywal "No data". Wyzwalaczem bylo rozwiniecie zmiennej
 # `$level` przy "Log Level = All":
@@ -445,7 +445,7 @@ SecAction \
 # realnie strzeli — dopisac ja tutaj PO ZMIERZENIU". Strzelily. Trzy razy
 # w jedenascie dni, za kazdym razem INNA regula.
 #
-# POMIAR 2026-08-23 (produkcja bpp.umlub.pl, audit log z Loki, okno 7 dni).
+# POMIAR 2026-08-23 (instalacja produkcyjna, audit log z Loki, okno 7 dni).
 # Kluczowa obserwacja: `/admin/` dzieli sie na dwie rozlaczne populacje, a
 # granica biegnie DOKLADNIE po liczbie segmentow sciezki.
 #
@@ -543,7 +543,7 @@ SecRule REQUEST_FILENAME "@rx ^/admin/[^/]+/[^/]+/" \
 #     |scandir|read(?:(?:gz)?file|dir)|move_uploaded_file|(?:proc_|bz)open
 #     |call_user_func)|\$_(?:(?:pos|ge)t|session)\b
 #
-# ZGLOSZENIE 2026-08-12 (bpp.umlub.pl): `GET /api/v1/zrodlo/` konczylo sie
+# ZGLOSZENIE 2026-08-12: `GET /api/v1/zrodlo/` konczylo sie
 # urwana odpowiedzia. Czasopismo "4open" (EDP Sciences, zrodlo id 4276) ma
 # w bazie DOI `10.1051/fopen/`. Granice slowa we wzorcu SA, ale ukosniki to
 # znaki NIESLOWNE — `fopen` jest w tym DOI pelnoprawnym tokenem i regula trafia.
@@ -605,7 +605,7 @@ SecAction \
 # ---------------------------------------------------------------------------
 # 10011: tytul raportu multiseek — nazwa jednostki to nie wywolanie PHP
 # ---------------------------------------------------------------------------
-# ZGLOSZENIE 2026-09-13 (publikacje.up.lublin.pl): "Szukaj publikacji" na
+# ZGLOSZENIE 2026-09-13: "Szukaj publikacji" na
 # stronie jednostki -> natychmiast zerwane polaczenie. Access log:
 #
 #   "POST /bpp/build_search/ HTTP/2.0" 444 0
@@ -681,7 +681,7 @@ SecRule REQUEST_FILENAME "@rx ^/bpp/(?:build_search|update-multiseek-title)/$" \
 # ---------------------------------------------------------------------------
 # 10012: ciasteczko PostHoga z dashboardu Netdaty wyjete spod CRS
 # ---------------------------------------------------------------------------
-# ZGLOSZENIE 2026-09-25 (bpp.ihit.waw.pl): po wizycie w /netdata/ przegladarka
+# ZGLOSZENIE 2026-09-25: po wizycie w /netdata/ przegladarka
 # nie otwiera JUZ ZADNEJ strony serwisu — nawet `GET /` konczy sie 444, a
 # w Django nie ma zadnego sladu. Frontend Netdaty ma wbudowanego PostHoga
 # (DISABLE_TELEMETRY=1 w compose wylacza telemetrie AGENTA, nie tego JS-a)
@@ -892,7 +892,7 @@ SecRule REQUEST_FILENAME "@rx ^/mcp/auth/?$" \
 # ---------------------------------------------------------------------------
 # 10018: 950150 ("ASP.NET exception leakage") na ekranach integracji z PBN
 # ---------------------------------------------------------------------------
-# ZGLOSZENIE FD#612 (bpp.apoz.edu.pl, 2026-11-21): "Do kolejki eksportu nie
+# ZGLOSZENIE FD#612 (2026-11-21): "Do kolejki eksportu nie
 # da sie dostac, nie ma takiego adresu". Audit log:
 #
 #   GET /pbn_export_queue/
@@ -1057,7 +1057,7 @@ SecRule REQUEST_FILENAME "@rx ^/importer_publikacji/(?:fetch/)?$" \
 # ---------------------------------------------------------------------------
 # 10021: konfigurator wygladu — obrazki jako data URL w JSON-ie ustawien
 # ---------------------------------------------------------------------------
-# ZGLOSZENIE FD 746 (APOZ, 2026-12-20): redaktor klika "Zastosuj"
+# ZGLOSZENIE FD 746 (2026-12-20): redaktor klika "Zastosuj"
 # w Konfiguratorze wygladu i dostaje "Nie udalo sie zastosowac: NetworkError
 # when attempting to fetch resource" (Firefox) — to nasze 444, do Django nic
 # nie dochodzi. W access logu 40 prob:
