@@ -89,6 +89,28 @@ Dwie rzeczy, o które łatwo się potknąć **po stronie Alloya**:
   błędów aplikacji. Trafienia mają
   [własny dashboard](../monitoring/dashboardy-grafany.md#waf-modsecurity-owasp-crs).
 
+## Licznik odmów limitu globalnego: osobna gałąź i `stage.drop` {#licznik-odmow}
+
+`loki.process "global_limit_alert"` zamienia linie `limiting … by zone "bpp_global…"`
+na licznik, na którym stoi
+[alert netdaty](../monitoring/netdata-alerty.md#alert-limitu-globalnego).
+Cztery rzeczy, które wyglądają na zbędne, a nie są:
+
+- **`stage.drop { older_than = "5m" }`** — Alloy nie zapamiętuje pozycji między
+  odtworzeniami kontenera, więc po każdym `make up` czyta log webservera od początku.
+  Zmierzone: 5 starych i 2 nowe odmowy dają licznik 2 z tym etapem, a 7 bez niego —
+  czyli fałszywy alarm po każdym wdrożeniu.
+- **Osobna gałąź**, nie etapy w `log_levels` — `stage.drop` wyrzucałby linie także z Loki.
+- **Zwykła linia dodaje 0** — licznik istnieje od pierwszej linii logu. Netdata liczy
+  przyrosty, więc licznik powstający dopiero przy pierwszej odmowie gubiłby początek serii.
+- **Regex zakotwiczony na prefiksie error logu** — nazwa strefy może stać w URL-u.
+
+Metryka ma przedrostek `loki_process_custom_`. Zmieniając nazwę, zmień ją też
+w `defaults/netdata/go.d/prometheus.conf` i `health.d/bpp_global_limit.conf`
+(pilnuje `test_alert_limitu_globalnego`; samo liczenie sprawdza `make test-alloy`).
+Oba pliki netdaty są `copy_if_missing`, więc na istniejących instalacjach zmiana
+nazwy **nie dotrze** do nich sama.
+
 ## Jedno źródło `detected_level`
 
 Wbudowane `discover_log_levels` w Loki jest wyłączone — inaczej dwa detektory

@@ -180,8 +180,9 @@ fi
 # Makefile eksportuje zmienne z $BPP_CONFIGS_DIR/.env, wiec widac je tutaj.
 if [ "$EXTERNAL" -eq 1 ] && [ -z "${BPP_DB_RAM:-}" ]; then
     echo
-    echo "Zapisz parametry serwera bazy w \$BPP_CONFIGS_DIR/.env — z nich make up"
-    echo "liczy budzet polaczen (limit nginx wzgledem puli appservera; make db-budget):"
+    echo "Zapisz parametry serwera bazy w \$BPP_CONFIGS_DIR/.env — nastepnym razem nie"
+    echo "trzeba ich podawac, a make up policzy z nich budzet polaczen (make db-budget),"
+    echo "gdy baza akurat nie odpowie na pytanie o max_connections:"
     echo "  BPP_DB_RAM=$RAM_IN"
     echo "  BPP_DB_CPUS=$CPU"
     if [ -n "$DISK_KLASA" ]; then echo "  BPP_DB_DISK=$DISK_IN"; fi

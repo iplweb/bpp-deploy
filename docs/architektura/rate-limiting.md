@@ -158,7 +158,9 @@ Do grudnia 2026 mapa zwalniała **każdy** niepusty `Upgrade` — wystarczyło d
 
 Nginx jest ślepy na koszt żądania: 20 szybkich stron to nie to samo co 20
 kilkuminutowych raportów. Dlatego appserver ma własny limit —
-**`GUNICORN_LIMIT_CONCURRENCY`** (domyślnie **80 na proces**, `0` = wyłączony).
+**`GUNICORN_LIMIT_CONCURRENCY`** (domyślnie
+[liczony z puli połączeń](../konfiguracja/pula-polaczen.md#kolejka-appservera),
+**40 na proces**; `0` = wyłączony).
 Ponad limit od razu oddaje 503, zamiast otwierać kolejne połączenie do bazy.
 Wymaga obrazu BPP z tą zmianą; starsze obrazy ignorują zmienną. Szczegóły:
 [Limity zasobów](../konfiguracja/limity-zasobow.md#appserver-web_concurrency-gunicorn).
@@ -335,6 +337,15 @@ Podniesienie limitu w takiej sytuacji daje temu klientowi tylko więcej
 przepustowości do bazy — najpierw ustal, kto to (`RESOLVE=1`), co pobiera
 (tabela ścieżek) i kiedy (tabela godzinowa; stałe pory = zadanie z crona).
 Rozbicie wg vhosta pokazuje, którą domenę multi-hosta to dotyczy.
+
+### Alert o odmowach z limitu globalnego {#alert-limitu-globalnego}
+
+Odmowa z limitu globalnego dotyka zwykłych użytkowników, więc przychodzi o niej
+push na ntfy: **ponad 60 odmów w 10 minut**. Limity per IP nie alarmują — ucinają
+pojedyncze scrapery i tak mają działać. Szczegóły i progi:
+[Netdata i alerty](../monitoring/netdata-alerty.md#alert-limitu-globalnego).
+Po alercie zacznij od `make rate-limit-stats` (kto zjada pulę), potem
+`make db-budget` (czy limit nie jest za niski).
 
 ## Strojenie
 

@@ -193,20 +193,23 @@ zwłaszcza gdy ciężką robotę pchasz na Celery. To ręczny knob w `.env`; ska
 tylko jeśli zależy Ci na odporności na blokady CPU lub mniejszych rozłączeniach
 WebSocketów przy recyklingu. Pamiętaj: każdy `+1` to ~200 MB do `APPSERVER_MEM_LIMIT`.
 
-**`GUNICORN_LIMIT_CONCURRENCY`** (domyślnie **80**, `0` = bez limitu) to sufit
+**`GUNICORN_LIMIT_CONCURRENCY`** (domyślnie liczone z puli:
+`max(25, 2 × DJANGO_BPP_DB_POOL_MAX_SIZE + 10)`, czyli **40**; bez puli **80**;
+`0` = bez limitu) to sufit
 równoczesnych połączeń **na jeden proces**. Ponad niego appserver od razu oddaje
 503. Bez tego limitu każde żądanie otwiera własne połączenie z PostgreSQL i przy
 floodzie baza kończy na `too many clients` (incydent z 27.09.2026 —
 [Limit globalny](../architektura/rate-limiting.md#limit-globalny)). Zasady doboru:
 
 - Liczą się też otwarte WebSockety i połączenie, które właśnie przyszło, więc
-  limit N przepuszcza N−1 równoległych żądań. Dlatego domyślne 80 jest wyższe niż
-  globalne `BPP_NGINX_GLOBAL_CONN` (60) — pierwszy odrzuca nginx, czytelnym 429.
-- `GUNICORN_LIMIT_CONCURRENCY × WEB_CONCURRENCY` musi zostać **wyraźnie poniżej**
+  limit N przepuszcza N−1 równoległych żądań. Suma po procesach (domyślnie
+  2 × 40) jest wyższa niż limit nginksa — pierwszy odrzuca nginx, czytelnym 429.
+- Bez puli `GUNICORN_LIMIT_CONCURRENCY × WEB_CONCURRENCY` musi zostać **wyraźnie poniżej**
   `max_connections` PostgreSQL (autotune: 100 na każdy 1 GB RAM bazy, maks. 250),
   z zapasem na Celery, authserver i monitoring.
-- Przy wielu procesach **zmniejsz go** (np. 25 przy `WEB_CONCURRENCY=12` i puli 6
-  na proces). Appserver liczy też żądania, których klient już nie czeka, a nginx
+- Wartość z budżetu zapisuje `make up`
+  ([Kolejka appservera](pula-polaczen.md#kolejka-appservera)); jawna w `.env`
+  wygrywa. Nie podnoś jej bez potrzeby: appserver liczy też żądania, których klient już nie czeka, a nginx
   ich miejsce oddał następnym — przy zatorze po restarcie kolejka 80 żądań na
   6 połączeń z bazą to minuty czekania i `PoolTimeout`. Krótka kolejka odrzuca
   nadmiar od razu. Zostaw zapas na WebSockety (otwarte karty redaktorów).
@@ -220,7 +223,7 @@ Appserver ma [pulę połączeń z bazą w procesie](pula-polaczen.md) (domyślni
 włączona, `BPP_APPSERVER_DB_POOL`). Sufit połączeń to `WEB_CONCURRENCY` ×
 `DJANGO_BPP_DB_POOL_MAX_SIZE` (domyślnie 2 × 15); musi się zmieścić
 w `max_connections` razem z usługami bez puli. Łańcuch zależności:
-`DBSERVER_MEM_LIMIT` → autotune `max_connections` (100 na 1 GB, maks. 250) →
-minus rezerwa `max(40, 20 + 0,75 × rdzenie)` → pula appservera → limit nginksa
+`DBSERVER_MEM_LIMIT` → autotune `max_connections` (100 na 1 GB, maks. 250;
+`make up` odczytuje faktyczną wartość z bazy) → minus rezerwa `max(40, 20 + 0,75 × rdzenie)` → pula appservera → kolejka appservera i limit nginksa
 ([budżet połączeń](pula-polaczen.md#budzet-polaczen)). Dawne `PGBOUNCER_*`
 (kontener pgbouncer usunięto w 2026-12) są ignorowane.

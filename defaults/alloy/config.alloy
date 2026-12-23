@@ -382,10 +382,67 @@ loki.process "log_levels" {
   forward_to = [loki.write.local.receiver]
 }
 
+// ============================================================================
+// Licznik odmow 429 z limitu GLOBALNEGO -> netdata -> ntfy.
+//
+// Access log ma sam status 429; ktory limit odmowil, mowi tylko error log
+// nginksa. Ta galaz zamienia go na licznik Prometheusa
+//   loki_process_custom_bpp_nginx_global_limit_rejections_total
+// (http://alloy:12345/metrics), ktory zbiera netdata (go.d/prometheus.conf)
+// i na ktorym stoi alert health.d/bpp_global_limit.conf. Limity per IP celowo
+// NIE sa liczone: ucinaja pojedyncze scrapery i alarmowac nie maja.
+//
+// OSOBNA galaz, nie etapy w log_levels: `stage.drop` nizej wyrzucalby linie
+// takze z Loki. Galaz niczego nigdzie nie wysyla (forward_to = []).
+// ============================================================================
+loki.process "global_limit_alert" {
+  stage.match {
+    selector = "{service!=\"webserver\"}"
+    action   = "drop"
+  }
+
+  // Alloy nie pamieta pozycji miedzy odtworzeniami kontenera, wiec po kazdym
+  // `make up` czyta log webservera OD POCZATKU. Bez tego etapu stare odmowy
+  // liczylyby sie drugi raz i kazdy deploy konczylby sie falszywym alarmem.
+  stage.drop {
+    older_than          = "5m"
+    drop_counter_reason = "stara_linia"
+  }
+
+  // Pelny prefiks error logu: tym samym strumieniem idzie access log, a URL
+  // moze zawierac dowolny tekst. "delaying request" to nie odmowa.
+  stage.regex {
+    expression = "^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d \\[[a-z]+\\] \\d+#\\d+: (?:\\*\\d+ )?limiting (?:requests, excess: [0-9.]+|connections) by zone \"(?P<strefa_globalna>bpp_global(?:_conn)?)\""
+  }
+
+  // Zwykla linia dodaje 0: licznik istnieje od pierwszej linii logu, a nie
+  // dopiero od pierwszej odmowy (netdata liczy przyrosty, wiec pierwsza seria
+  // odmow by przepadla).
+  stage.template {
+    source   = "odmowa_globalna"
+    template = "{{ if .strefa_globalna }}1{{ else }}0{{ end }}"
+  }
+
+  stage.metrics {
+    metric.counter {
+      name              = "bpp_nginx_global_limit_rejections_total"
+      description       = "Requests rejected (429) by the global nginx limits (zones bpp_global, bpp_global_conn)"
+      source            = "odmowa_globalna"
+      action            = "add"
+      max_idle_duration = "24h"
+    }
+  }
+
+  forward_to = []
+}
+
 loki.source.docker "containers" {
   host          = "unix:///var/run/docker.sock"
   targets       = discovery.docker.local.targets
   labels        = { job = "docker" }
   relabel_rules = discovery.relabel.docker_labels.rules
-  forward_to    = [loki.process.log_levels.receiver]
+  forward_to    = [
+    loki.process.log_levels.receiver,
+    loki.process.global_limit_alert.receiver,
+  ]
 }
