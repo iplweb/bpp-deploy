@@ -4273,13 +4273,15 @@ test_db_autotune() {
     if [ "$rc" -eq 2 ]; then pass "external: zly DISK -> exit 2"; else fail "external: zly DISK -> exit $rc"; fi
 
     # --- db-budget: max_connections z POSTGRESQL_CONF_max_connections
+    # (docker = atrapa z bledem: baza milczy, liczy sie .env)
+    mkdir -p "$t/bez-bazy"; printf '#!/bin/sh\nexit 1\n' > "$t/bez-bazy/docker"; chmod +x "$t/bez-bazy/docker"
     printf 'DBSERVER_MEM_LIMIT=8g\nPOSTGRESQL_CONF_max_connections=60\n' > "$env"
-    out="$(BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
-    _ma "db-budget: max_connections z POSTGRESQL_CONF_*" "max_connections (autotune) 60"
+    out="$(PATH="$t/bez-bazy:$PATH" BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
+    _ma "db-budget: max_connections z POSTGRESQL_CONF_*" "max_connections            60  (z POSTGRESQL_CONF_max_connections"
     printf 'DBSERVER_MEM_LIMIT=8g\n' > "$env"
     mkdir -p "$t/cfg/postgresql"; printf 'POSTGRESQL_CONF_max_connections=70\n' > "$plik"
-    out="$(BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
-    _ma "db-budget: max_connections z postgresql/autotune.env" "max_connections (autotune) 70"
+    out="$(PATH="$t/bez-bazy:$PATH" BPP_CONFIGS_DIR="$t/cfg" BPP_REPO_ENV=/dev/null BPP_BUDGET_NPROC=4 bash "$REPO_DIR/scripts/db-budget.sh" 2>&1)" || true
+    _ma "db-budget: max_connections z postgresql/autotune.env" "max_connections            70  (z POSTGRESQL_CONF_max_connections"
     rm -rf "$t"
 }
 
