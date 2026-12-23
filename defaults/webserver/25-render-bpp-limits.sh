@@ -126,7 +126,7 @@ IP_QUEUE=$(liczba_lub_domyslna BPP_NGINX_IP_QUEUE 100)
 
 {
     echo "# Wygenerowane przez $ME — NIE EDYTOWAC, zmieniaj BPP_NGINX_GLOBAL_* / BPP_NGINX_IP_* w .env."
-    # 429, nie domyslne 503: 503 wpadloby w `error_page 502 503 504
+    # 429, nie domyslne 503: 503 wpadloby w `error_page 503 504
     # /maintenance.html` (dlawiony user widzialby "konserwacje") i odpalalo
     # alarm netdaty na 5xx. Ten sam powod co limit_req_status w
     # default.conf.template. `warn`, bo przy floodzie kazde odrzucenie na

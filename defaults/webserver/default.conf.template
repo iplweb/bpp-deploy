@@ -129,7 +129,7 @@ map $sent_http_content_type $bpp_media_csp {
 # rest 100 (peak ~50), admin 50 (peak ~23), api 60 (peak ~26). burst = rate
 # (~1 s zapasu na szpile z page-loadu); nodelay = szpila serwowana od reki.
 #
-# limit_req_status 429 (NIE domyslne 503) — inaczej error_page 502 503 504 w
+# limit_req_status 429 (NIE domyslne 503) — inaczej error_page 503 504 w
 # _bpp-locations.conf pokazywaloby dlawionym userom strone "konserwacja", a
 # netdata alarmowalaby na 5xx. limit_req_log_level warn — domyslnie nginx loguje
 # kazde odrzucone 429 na poziomie `error`, co przy floodzie napompowaloby

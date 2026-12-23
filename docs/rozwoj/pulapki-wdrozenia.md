@@ -392,7 +392,7 @@ dockera i sprawdza **kolejność wywołań** (sprawdzone: bez poprawki test gaś
     - **Nie usuwaj kroku „bo `depends_on` wystarczy"** — nie wystarcza, patrz wyżej.
       Objaw powrotu: znów seria fałszywych błędów połączeń po każdym wdrożeniu.
     - **Nie zatrzymuj `webservera`** — w czasie przerwy nginx serwuje
-      `maintenance.html` (502 → `error_page`). Bez niego użytkownik dostaje
+      `maintenance.html` (odmowa połączenia → `error_page 502 =503`, z `Retry-After`). Bez niego użytkownik dostaje
       zerwane połączenie.
     - **Nie każ skryptowi wywracać deployu** przy błędzie — to optymalizacja
       zgłoszeń błędów, nie warunek wdrożenia.
