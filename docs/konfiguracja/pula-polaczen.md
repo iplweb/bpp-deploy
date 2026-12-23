@@ -87,19 +87,21 @@ procesów (`WEB_CONCURRENCY`) — o ile mieści się to w `max_connections`
 ## Budżet połączeń {#budzet-polaczen}
 
 Ogniwa łańcucha „bot → nginx → appserver → PostgreSQL" muszą do siebie
-pasować. `make up` liczy budżet z jednego źródła — RAM-u bazy — i z rozmiaru
+pasować. `make up` pyta bazę o `max_connections` i liczy z tego oraz z rozmiaru
 puli appservera:
 
 ```text
-RAM bazy        → max_connections        (te same wzory co autotune dbservera: 100 na 1 GB, maks. 250)
+baza            → max_connections        (SHOW max_connections; gdy baza milczy — wyliczenie z jej RAM-u)
 max_connections → dla appservera         (minus rezerwa max(40, 20 + ¾ × rdzenie) na usługi bez puli:
                                           Celery, denorm-queue, beat, authserver, monitoring, superuser)
 pula appservera = WEB_CONCURRENCY × DJANGO_BPP_DB_POOL_MAX_SIZE
 nginx: żądań naraz = min(60, dla appservera, pula appservera)   (ponad to 429)
+kolejka appservera = max(25, 2 × DJANGO_BPP_DB_POOL_MAX_SIZE + 10) na proces   (ponad to 503)
 ```
 
 Bez puli (`BPP_APPSERVER_DB_POOL=0`) każde równoczesne żądanie to osobne
-połączenie z bazą, więc sufitem nginksa jest samo „dla appservera”.
+połączenie z bazą, więc sufitem nginksa jest samo „dla appservera”, a kolejka
+appservera zostaje taka, jaką ustawia obraz BPP (80 na proces).
 
 Podgląd całego łańcucha (tylko do odczytu):
 
@@ -107,12 +109,28 @@ Podgląd całego łańcucha (tylko do odczytu):
 make db-budget
 ```
 
-Skąd RAM bazy:
+### Skąd `max_connections` {#skad-max-connections}
+
+Wprost z bazy: `SHOW max_connections` przez kontener `dbserver` (w trybie bazy
+zewnętrznej — przez wartownika, tymi samymi danymi logowania co BPP). `make
+db-budget` przy wartości podaje jej źródło:
+
+| Opis w `make db-budget` | Znaczenie |
+|---|---|
+| `odczytane z bazy: SHOW max_connections` | baza odpowiedziała |
+| `… — baza nie odpowiedziala` | pierwszy start, zatrzymana baza, złe hasło: wartość wyliczona z RAM-u bazy (tabela niżej) |
+| `… dzialajaca baza ma jeszcze N, zmiana wejdzie przy make up` | baza w Dockerze: zmieniono jej RAM lub strojenie, a kontener działa jeszcze ze starym; budżet liczy się już z nowej wartości, bo ten sam `make up` go odtworzy |
+
+Pytanie ma limit czasu (najwyżej kilkanaście sekund) i nigdy nie zatrzymuje `make up`.
+Jeśli zmienisz `max_connections` na serwerze zewnętrznym, budżet uwzględni to przy
+następnym `make up`.
+
+Skąd RAM bazy, gdy baza nie odpowiada:
 
 | Tryb bazy | Źródło |
 |---|---|
 | w Dockerze | `DBSERVER_MEM_LIMIT` × `POSTGRESQL_RAM_PERCENT` (0,95) — tak samo jak autotune; gdy jest `POSTGRESQL_CONF_max_connections` (w `.env` albo w `postgresql/autotune.env` z [`make db-autotune`](postgresql.md#db-autotune); `.env` wygrywa), budżet bierze `max_connections` wprost stamtąd |
-| zewnętrzna | **`BPP_DB_RAM`** w `.env` (np. `BPP_DB_RAM=16G`). Bez niej budżet liczy się tylko z puli appservera |
+| zewnętrzna | **`BPP_DB_RAM`** w `.env` (np. `BPP_DB_RAM=16G`), opcjonalne. Bez niej budżet liczy się wtedy tylko z puli appservera |
 
 Zasady:
 
@@ -123,13 +141,31 @@ Zasady:
 - jawne `BPP_NGINX_GLOBAL_CONN` w `.env` **wygrywa**; `make db-budget` i log
   startu nginksa ostrzegają, gdy jest większe od puli (albo, bez puli, od
   miejsca dla appservera);
-- wynik `make up` zapisuje w `.env` jako `BPP_BUDGET_NGINX_CONN` — **nie
-  edytuj go**, jest przeliczany przy każdym `make up`. Dawne `BPP_BUDGET_POOL`
+- jawne `GUNICORN_LIMIT_CONCURRENCY` w `.env` też **wygrywa** (`0` = bez limitu);
+- wynik `make up` zapisuje w `.env` jako `BPP_BUDGET_NGINX_CONN`
+  i `BPP_BUDGET_GUNICORN_LIMIT` — **nie edytuj ich**, są przeliczane przy każdym `make up`. Dawne `BPP_BUDGET_POOL`
   (pula pgbouncera) `make up` usuwa samo.
 
 Przykład: domyślne ustawienia (pula 2 × 15) → nginx przepuszcza 30 żądań
 naraz, trzydzieste pierwsze dostaje 429 od razu. `WEB_CONCURRENCY=2` i
 `DJANGO_BPP_DB_POOL_MAX_SIZE=6` → pula 12 → nginx 12.
+
+### Kolejka appservera {#kolejka-appservera}
+
+`GUNICORN_LIMIT_CONCURRENCY` liczy **na proces** wszystkie otwarte połączenia: żądania,
+WebSockety (karty z powiadomieniami) i żądania, na które klient już nie czeka,
+a których miejsce nginx oddał następnym. Stałe 80 przy małej puli to za dużo:
+na instalacji z 12 procesami po 6 połączeń zator po restarcie trwał kilka minut
+i kończył się błędami `PoolTimeout`. Krótsza kolejka odrzuca nadmiar od razu (503).
+
+| `DJANGO_BPP_DB_POOL_MAX_SIZE` | Kolejka na proces |
+|---|---|
+| 6 | 25 |
+| 15 (domyślnie) | 40 |
+| 20 | 50 |
+
+Gdy redaktorzy trzymają otwartych bardzo dużo kart i dostają 503 mimo małego
+ruchu, ustaw większe `GUNICORN_LIMIT_CONCURRENCY` w `.env`.
 
 Przykład bez puli: baza w Dockerze z `DBSERVER_MEM_LIMIT=512m` →
 `max_connections` 47 → dla appservera 10 (minimum) → nginx 10.
@@ -137,7 +173,7 @@ Przykład bez puli: baza w Dockerze z `DBSERVER_MEM_LIMIT=512m` →
 ## Diagnostyka
 
 ```bash
-make db-budget              # łańcuch RAM → max_connections → pula → nginx
+make db-budget              # łańcuch max_connections (z bazy) → pula → kolejka → nginx
 make db-connection-stats    # kto trzyma połączenia z PostgreSQL, rozbite na kontenery
 ```
 

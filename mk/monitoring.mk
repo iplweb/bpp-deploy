@@ -69,7 +69,7 @@ rate-limit-stats:
 
 # Kto trzyma polaczenia z PostgreSQL: max_connections, zajete/wolne, rozbicie
 # na kontenery (client_addr -> usluga compose) i stany. Read-only.
-# Budzet polaczen: RAM bazy -> max_connections -> pula w procesie appservera
+# Budzet polaczen: max_connections (z bazy) -> pula w procesie appservera
 # -> limit nginx (429). Read-only; make up przelicza i zapisuje go sam.
 .PHONY: db-budget
 db-budget:

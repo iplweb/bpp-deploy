@@ -209,10 +209,11 @@ Praktycznie: **co najmniej 150**, a bezpiecznie tyle, ile wyliczy autotune
 (100 na każdy 1 GB RAM bazy, maks. 250). Wyższe `max_connections` bez RAM-u nie
 pomaga — przy skanie botów baza padnie z braku pamięci, zanim zabraknie połączeń.
 
-**Wpisz RAM serwera bazy do `.env`** — z niego `make up` liczy
-[budżet połączeń](pula-polaczen.md#budzet-polaczen), czyli limit równoczesnych
-żądań w nginksie względem `max_connections` i puli appservera, tak żeby nadmiar ruchu dostawał 429, zamiast
-dochodzić do bazy:
+`max_connections` do [budżetu połączeń](pula-polaczen.md#budzet-polaczen) (limit
+równoczesnych żądań w nginksie, tak żeby nadmiar ruchu dostawał 429, zamiast
+dochodzić do bazy) `make up` **odczytuje z bazy sam**. RAM serwera bazy
+w `.env` jest opcjonalny — to zapas na czas, gdy baza nie odpowiada, i domyślne
+parametry `make db-autotune-external`:
 
 ```bash
 BPP_DB_RAM=16G

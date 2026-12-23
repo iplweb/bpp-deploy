@@ -131,7 +131,7 @@ make celery-stats     # Statystyki zadań Celery
 make celery-status    # Status workerów
 make request-stats    # Szczytowy req/s i odmowy 429/444 per IP z logów nginx
 make rate-limit-stats # Który limit nginx daje 429: strefa, IP, vhost, ścieżki, godziny
-make db-budget           # Budżet połączeń: RAM bazy → max_connections → pula appservera → limit nginx (429)
+make db-budget           # Budżet połączeń: max_connections (z bazy) → pula i kolejka appservera → limit nginx (429)
 make db-connection-stats  # Kto trzyma połączenia z PostgreSQL (per kontener, limit)
 ```
 
@@ -155,7 +155,7 @@ odrzucanego IP, top IP, rozbicie na vhosty, ścieżki i godziny. Knoby jak wyże
 `make db-connection-stats` i `make db-budget` (oba tylko do odczytu) odpowiadają
 na „baza odrzuca klientów / strona czeka na bazę”: pierwsze pokazuje, który
 kontener ile połączeń trzyma względem `max_connections`, drugie — czy pula
-appservera i limit nginksa pasują do `max_connections`. Jak czytać wynik:
+i kolejka appservera oraz limit nginksa pasują do `max_connections`. Jak czytać wynik:
 [Pula połączeń → Diagnostyka](../konfiguracja/pula-polaczen.md#diagnostyka).
 
 Szczegóły: [Monitoring i logi](../monitoring/przeglad.md),

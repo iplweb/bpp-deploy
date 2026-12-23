@@ -85,7 +85,10 @@ loki.source.file "test" {
     service   = "webserver",
     container = "test-webserver",
   }]
-  forward_to = [loki.process.log_levels.receiver]
+  forward_to = [
+    loki.process.log_levels.receiver,
+    loki.process.global_limit_alert.receiver,
+  ]
 }
 
 loki.echo "out" {}
@@ -105,7 +108,7 @@ echo "   obraz: $OBRAZ"
 
 docker rm -f "$KONTENER" >/dev/null 2>&1
 if ! docker run -d --name "$KONTENER" -v "$TMP:/data:ro" "$OBRAZ" \
-        run --disable-reporting --storage.path=/tmp/alloy /data/config.alloy >/dev/null 2>"$TMP/run.err"; then
+        run --disable-reporting --server.http.listen-addr=0.0.0.0:12345 --storage.path=/tmp/alloy /data/config.alloy >/dev/null 2>"$TMP/run.err"; then
     echo "BLAD: nie udalo sie wystartowac Alloy:"
     cat "$TMP/run.err"
     exit 1
@@ -113,6 +116,9 @@ fi
 
 sleep "$CZEKAJ"
 docker logs "$KONTENER" > "$TMP/out.txt" 2>&1
+# /metrics przez siec kontenera Alloya: obraz nie ma curla ani wgeta.
+docker run --rm --network "container:$KONTENER" curlimages/curl:8.11.1 \
+    -s http://127.0.0.1:12345/metrics > "$TMP/metrics.txt" 2>&1
 
 # Blad skladni / budowy komponentu = brak jakiegokolwiek wpisu. Bez tej
 # kontroli wszystkie asercje po prostu by nie trafily i wyglądaloby to na
@@ -284,6 +290,18 @@ sprawdz "access log z 'error' w URI to NIE blad" 'error-summary.html' \
     detected_level=unknown
 
 sprawdz "linia bez poziomu -> unknown"  'Sending due task'        detected_level=unknown
+
+# --- Licznik odmow z limitu GLOBALNEGO (alert netdaty -> ntfy) ---
+# W fixture sa dwie odmowy globalne (bpp_global, bpp_global_conn) i przynety,
+# ktorych liczyc nie wolno: odmowa per IP z nazwa strefy globalnej w URL-u,
+# "delaying request" ze strefy globalnej i access log z podrobionym tekstem.
+LICZNIK="$(sed -n 's/^loki_process_custom_bpp_nginx_global_limit_rejections_total{.*} //p' "$TMP/metrics.txt")"
+if [ "$LICZNIK" = "2" ]; then
+    printf '  \033[32mOK\033[0m   %-46s %s\n' "odmowy z limitu globalnego: licznik" "2"
+else
+    printf '  \033[31mFAIL\033[0m %-46s %s\n' "odmowy z limitu globalnego: licznik" "jest '$LICZNIK', ocz. 2"
+    BLEDY=$((BLEDY + 1))
+fi
 
 echo
 if [ "$BLEDY" -eq 0 ]; then

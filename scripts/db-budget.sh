@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# db-budget.sh — budzet polaczen z PostgreSQL: RAM bazy -> pula -> nginx
+# db-budget.sh — budzet polaczen z PostgreSQL: baza -> pula -> nginx
 # ============================================================================
 #   make db-budget            -> wypisuje caly lancuch (read-only)
 #   (make up / refresh / up-quick przez ensure-config-files)
@@ -14,8 +14,10 @@
 # wpuszczal 60 naraz, pula miala 20 (2 x 10), kilkadziesiat bledow PoolTimeout.
 # Budzet liczy wszystkie ogniwa z jednego zrodla:
 #
-#   max_connections = autotune(RAM bazy)            (dbserver/autotune.sh)
-#                     (albo POSTGRESQL_CONF_max_connections: .env, postgresql/autotune.env)
+#   max_connections = odpowiedz bazy (SHOW max_connections); gdy baza milczy
+#                     (pierwszy start, awaria): autotune(RAM bazy)
+#                     (dbserver/autotune.sh; albo POSTGRESQL_CONF_max_connections:
+#                     .env, postgresql/autotune.env)
 #   rezerwa         = max(40, 20 + 3/4 x rdzenie)   (Celery, denorm, beat,
 #                     authserver, monitoring, superuser — lacza sie bez puli)
 #   dla appservera  = max(10, max_connections - rezerwa)
@@ -23,13 +25,28 @@
 #                     (domyslne z docker-compose.application.yml)
 #                     (pula w procesie, domyslnie wlaczona: BPP_APPSERVER_DB_POOL)
 #   nginx naraz     = min(BPP_NGINX_GLOBAL_CONN|60, dla appservera, pula appservera)
+#   kolejka appservera (na proces) = max(25, 2 x DJANGO_BPP_DB_POOL_MAX_SIZE + 10)
+#                     (GUNICORN_LIMIT_CONCURRENCY; ponad to 503 od reki)
 #
 # Bez puli (BPP_APPSERVER_DB_POOL=0) kazde zadanie otwiera wlasne polaczenie,
-# wiec sufitem jest samo "dla appservera".
+# wiec sufitem jest samo "dla appservera", a kolejki nie ruszamy (80 z obrazu).
 #
-# RAM bazy: tryb lokalny — DBSERVER_MEM_LIMIT x POSTGRESQL_RAM_PERCENT (jak
+# KOLEJKA: appserver liczy polaczenia razem z WebSocketami i zadaniami, ktorych
+# klient juz nie czeka (nginx oddal ich miejsce nastepnym). Stale 80 na proces
+# przy puli 6 dalo po restarcie kilkuminutowy zator i PoolTimeout.
+#
+# PYTANIE BAZY idzie przez `docker compose exec dbserver` (tryb external: przez
+# wartownika), haslo czyta psql W KONTENERZE. Limit czasu: 4 s na polaczenie,
+# 8 s na calosc w kontenerze, 15 s na hoscie. Kazdy blad = wyliczenie z RAM-u.
+# Baza w Dockerze: gdy odpowiada dokladnie tym, z czym wystartowala
+# (/postgresql_optimized.conf), a z .env wychodzi juz co innego, to zmieniono
+# RAM/strojenie i ten sam `make up` odtworzy kontener — liczy sie NOWA wartosc.
+# Roznica do 2 to zaokraglenie RAM-u do MB w tym skrypcie (1 GB: 94 tu, 95
+# w kontenerze), nie zmiana strojenia.
+#
+# RAM bazy (zapas): tryb lokalny — DBSERVER_MEM_LIMIT x POSTGRESQL_RAM_PERCENT (jak
 # autotune w kontenerze; POSTGRESQL_RAM_THIS_MUCH_GB wygrywa), tryb external —
-# BPP_DB_RAM (opcjonalna; bez niej budzetu nie liczymy i zostaja domyslne).
+# BPP_DB_RAM (opcjonalna).
 #
 # Budzet tylko OBNIZA domyslne — nigdy nie podnosi limitu nginx. Jawne
 # BPP_NGINX_GLOBAL_CONN w .env WYGRYWA (budzet tylko ostrzega, gdy je
@@ -149,6 +166,7 @@ else
 fi
 
 MAXC=""
+MAXC_ZRODLO="wyliczone z RAM-u bazy"
 [ -n "$RAM_MB" ] && [ "$RAM_MB" -gt 0 ] && MAXC="$(maxc_z_ram "$RAM_MB")"
 # Baza w Dockerze strojona z hosta (make db-autotune -> postgresql/autotune.env)
 # albo recznie (.env): kontener dostaje max_connections wprost stamtad.
@@ -157,8 +175,44 @@ if [ "$EXTERNAL" -eq 0 ]; then
     [ -n "$_jawne" ] || _jawne="$(liczba "$(get POSTGRESQL_CONF_max_connections "$BPP_CONFIGS_DIR/postgresql/autotune.env")")"
     if [ -n "$_jawne" ] && [ "$_jawne" -gt 0 ]; then
         MAXC="$_jawne"
-        RAM_ZRODLO="${RAM_ZRODLO:-?}; max_connections z POSTGRESQL_CONF_max_connections"
+        MAXC_ZRODLO="z POSTGRESQL_CONF_max_connections"
     fi
+fi
+
+# --- max_connections wprost z bazy ---------------------------------------------
+# Wypisuje dwie linie: "baza=<SHOW max_connections>" i "start=<wartosc, z ktora
+# wystartowal dbserver>" (tylko baza w Dockerze strojona autotune'em). Haslo
+# zostaje w kontenerze: nie ma go ani w argv na hoscie, ani na wyjsciu.
+# </dev/null: `make up` moze miec na stdin odpowiedzi operatora.
+zapytaj_baze() {
+    command -v docker >/dev/null 2>&1 || return 1
+    local limit=()
+    if command -v timeout >/dev/null 2>&1; then limit=(timeout -k 2 15)
+    elif command -v gtimeout >/dev/null 2>&1; then limit=(gtimeout -k 2 15); fi   # macOS
+    # shellcheck disable=SC2016  # zmienne rozwija sh W KONTENERZE
+    (cd "$REPO_DIR" && ${limit[@]+"${limit[@]}"} docker compose exec -T dbserver sh -c '
+        v="$(PGPASSWORD="$DJANGO_BPP_DB_PASSWORD" PGCONNECT_TIMEOUT=4 timeout 8 \
+            psql -XAtq -w -h "$DJANGO_BPP_DB_HOST" -p "${DJANGO_BPP_DB_PORT:-5432}" \
+                 -U "$DJANGO_BPP_DB_USER" -d "$DJANGO_BPP_DB_NAME" \
+                 -c "SHOW max_connections")" || exit 1
+        echo "baza=$v"
+        [ -r /postgresql_optimized.conf ] || exit 0
+        sed -n "s/^max_connections *= *[^0-9]*\([0-9][0-9]*\).*/start=\1/p" \
+            /postgresql_optimized.conf | tail -1
+    ' </dev/null 2>/dev/null)
+}
+_odp="$(zapytaj_baze | tr -d '\r' || true)"
+MAXC_BAZY="$(liczba "$(sed -n 's/^baza=//p' <<<"$_odp")")"
+MAXC_STARTU="$(liczba "$(sed -n 's/^start=//p' <<<"$_odp")")"
+if [ -z "$MAXC_BAZY" ] || [ "$MAXC_BAZY" -eq 0 ]; then
+    MAXC_ZRODLO="$MAXC_ZRODLO — baza nie odpowiedziala"
+elif [ "$EXTERNAL" -eq 0 ] && [ -n "$MAXC" ] \
+    && { [ $((MAXC - MAXC_BAZY)) -gt 2 ] || [ $((MAXC_BAZY - MAXC)) -gt 2 ]; } \
+    && [ "$MAXC_BAZY" = "$MAXC_STARTU" ]; then
+    MAXC_ZRODLO="$MAXC_ZRODLO; dzialajaca baza ma jeszcze $MAXC_BAZY, zmiana wejdzie przy make up"
+else
+    MAXC="$MAXC_BAZY"
+    MAXC_ZRODLO="odczytane z bazy: SHOW max_connections"
 fi
 
 # --- rezerwa, pula, nginx --------------------------------------------------------
@@ -189,6 +243,13 @@ APP_TIMEOUT="$(liczba "$(get DJANGO_BPP_DB_POOL_TIMEOUT)")"; APP_TIMEOUT="${APP_
 PULA_APP=""
 [ "$PULA_APP_WL" -eq 1 ] && PULA_APP=$(( APP_PROCESY * APP_MAX ))
 
+# Kolejka appservera (na proces) z rozmiaru puli; bez puli nie ruszamy.
+KOLEJKA=""
+if [ "$PULA_APP_WL" -eq 1 ]; then
+    KOLEJKA=$(( 2 * APP_MAX + 10 )); [ "$KOLEJKA" -ge 25 ] || KOLEJKA=25
+fi
+JAWNA_KOLEJKA="$(get GUNICORN_LIMIT_CONCURRENCY)"
+
 # Ile polaczen zostaje dla appservera po rezerwie dla uslug bez puli.
 DLA_APP=""
 if [ -n "$MAXC" ]; then
@@ -200,8 +261,8 @@ if [ -n "$DLA_APP" ]; then
     BUDZET_CONN=$DOMYSLNY_NGINX_CONN
     [ "$DLA_APP" -lt "$BUDZET_CONN" ] && BUDZET_CONN=$DLA_APP
 fi
-# Pula appservera obniza nginx takze bez znanego RAM-u bazy (baza zewnetrzna
-# bez BPP_DB_RAM) — jej rozmiar znamy z .env.
+# Pula appservera obniza nginx takze bez znanego max_connections (baza milczy,
+# a RAM-u nie znamy) — jej rozmiar znamy z .env.
 if [ -n "$PULA_APP" ]; then
     BUDZET_CONN="${BUDZET_CONN:-$DOMYSLNY_NGINX_CONN}"
     [ "$PULA_APP" -lt "$BUDZET_CONN" ] && BUDZET_CONN=$PULA_APP
@@ -240,7 +301,7 @@ if [ "$TRYB" = "zapisz" ]; then
                 {
                     echo ""
                     echo "# === Budzet polaczen (make up liczy sam — NIE EDYTUJ; make db-budget) ==="
-                    echo "# Nadpisanie: BPP_NGINX_GLOBAL_CONN. Baza zewnetrzna: BPP_DB_RAM."
+                    echo "# Nadpisanie: BPP_NGINX_GLOBAL_CONN, GUNICORN_LIMIT_CONCURRENCY."
                 } >> "$ENV_FILE"
             fi
             echo "$1=$2" >> "$ENV_FILE"
@@ -250,15 +311,16 @@ if [ "$TRYB" = "zapisz" ]; then
     ZMIENIONO=0
     _ustaw BPP_BUDGET_POOL "" || true   # pozostalosc po pgbouncerze
     _ustaw BPP_BUDGET_NGINX_CONN "$BUDZET_CONN" || true
+    _ustaw BPP_BUDGET_GUNICORN_LIMIT "$KOLEJKA" || true
     if [ "$ZMIENIONO" -eq 1 ]; then
         _app=""
-        [ -n "$PULA_APP" ] && _app=", pula appservera $PULA_APP"
+        [ -n "$PULA_APP" ] && _app=", pula appservera $PULA_APP, kolejka $KOLEJKA na proces"
         if [ -n "$DLA_APP" ]; then
             echo "  budzet polaczen: max_connections $MAXC -> dla appservera $DLA_APP$_app, nginx $BUDZET_CONN naraz (make db-budget)"
         elif [ -n "$BUDZET_CONN" ]; then
-            echo "  budzet polaczen: brak RAM bazy$_app -> nginx $BUDZET_CONN naraz (make db-budget)"
+            echo "  budzet polaczen: max_connections nieznane$_app -> nginx $BUDZET_CONN naraz (make db-budget)"
         else
-            echo "  budzet polaczen: wylaczony (brak RAM bazy, pula appservera wylaczona) — domyslnie nginx $DOMYSLNY_NGINX_CONN"
+            echo "  budzet polaczen: wylaczony (max_connections nieznane, pula appservera wylaczona) — domyslnie nginx $DOMYSLNY_NGINX_CONN"
         fi
     fi
     for o in "${OSTRZEZENIA[@]+"${OSTRZEZENIA[@]}"}"; do echo "  OSTRZEZENIE: $o" >&2; done
@@ -269,16 +331,17 @@ fi
 if [ "$EXTERNAL" -eq 1 ]; then TRYB_BAZY="zewnetrzna"; else TRYB_BAZY="w Dockerze"; fi
 echo "Budzet polaczen z PostgreSQL (baza $TRYB_BAZY)"
 echo
+[ -n "$RAM_ZRODLO" ] && printf '  %-26s %s\n' "RAM bazy" "$RAM_MB MB  ($RAM_ZRODLO)"
 if [ -n "$MAXC" ]; then
-    printf '  %-26s %s\n' "RAM bazy" "$RAM_MB MB  ($RAM_ZRODLO)"
-    printf '  %-26s %s\n' "max_connections (autotune)" "$MAXC"
+    printf '  %-26s %s\n' "max_connections" "$MAXC  ($MAXC_ZRODLO)"
 else
-    printf '  %-26s %s\n' "RAM bazy" "nieznany"
+    printf '  %-26s %s\n' "max_connections" "nieznane  (baza nie odpowiedziala, RAM bazy nieznany)"
     if [ "$EXTERNAL" -eq 1 ]; then
         echo
-        echo "  Dopisz do $ENV_FILE RAM serwera bazy, np. BPP_DB_RAM=16G,"
-        echo "  i zrob make up. Do tego czasu limit nginksa liczy sie tylko z puli"
-        echo "  appservera."
+        echo "  Sprawdz polaczenie z baza (make db-connection-stats). Zapas na czas, gdy"
+        echo "  baza milczy: RAM jej serwera w $ENV_FILE, np. BPP_DB_RAM=16G."
+        echo "  Do tego czasu limit nginksa liczy sie tylko z puli appservera."
+        echo
     fi
 fi
 printf '  %-26s %s\n' "rezerwa (bez puli)" "$REZERWA  (Celery, denorm, beat, authserver, monitoring, superuser; $RDZENIE rdzeni)"
@@ -291,13 +354,22 @@ if [ -n "$PULA_APP" ]; then
 else
     printf '  %-26s %s\n' "pula w procesie appservera" "wylaczona (BPP_APPSERVER_DB_POOL) — polaczenie na zadanie"
 fi
+case "$JAWNA_KOLEJKA" in
+    '')
+        if [ -n "$KOLEJKA" ]; then _k="$KOLEJKA na proces  (z budzetu: max(25, 2 x $APP_MAX + 10)) — ponad to 503"
+        else _k="80 na proces  (domyslna obrazu BPP) — ponad to 503"; fi ;;
+    *[!0-9]*) _k="80 na proces  (GUNICORN_LIMIT_CONCURRENCY='$JAWNA_KOLEJKA' to nie liczba)" ;;
+    *) if [ "$(liczba "$JAWNA_KOLEJKA")" -eq 0 ]; then _k="bez limitu  (GUNICORN_LIMIT_CONCURRENCY=0)"
+       else _k="$JAWNA_KOLEJKA na proces  (jawnie w .env) — ponad to 503"; fi ;;
+esac
+printf '  %-26s %s\n' "kolejka appservera" "$_k"
 if [ "$EF_CONN" -eq 0 ]; then
     printf '  %-26s %s\n' "nginx: zadan naraz" "wylaczone (BPP_NGINX_GLOBAL_CONN=0)"
 else
     printf '  %-26s %s\n' "nginx: zadan naraz" "$EF_CONN  ($(_opis "$JAWNY_CONN" "$BUDZET_CONN")) — ponad to 429"
 fi
 echo
-echo "  Wartosci z budzetu wchodza przy make up (webserver jest odtwarzany)."
+echo "  Wartosci z budzetu wchodza przy make up (webserver i appserver sa odtwarzane)."
 echo "  Stan na zywo: make db-connection-stats."
 for o in "${OSTRZEZENIA[@]+"${OSTRZEZENIA[@]}"}"; do echo; echo "  OSTRZEZENIE: $o"; done
 exit 0

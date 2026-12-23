@@ -127,6 +127,9 @@ services:
       # Jawne wartosci w .env wygrywaja; budzet nginksa: scripts/db-budget.sh.
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       DJANGO_BPP_DB_POOL_MAX_SIZE: ${DJANGO_BPP_DB_POOL_MAX_SIZE:-15}
+      # Kolejka na proces: jawna z .env (takze 0 = bez limitu) > budzet z puli
+      # (scripts/db-budget.sh) > pusta = domyslna obrazu BPP (80).
+      GUNICORN_LIMIT_CONCURRENCY: ${GUNICORN_LIMIT_CONCURRENCY:-${BPP_BUDGET_GUNICORN_LIMIT:-}}
       # Kompilator motywów konfiguratora wyglądu (serwis `motyw-kompilator`
       # nizej). Gdy nie dziala, BPP degraduje sie lagodnie: konfigurator
       # proponuje zapisanie motywu zamiast zastosowania, stary motyw zostaje.

@@ -160,6 +160,11 @@ ifneq ($(wildcard $(BPP_CONFIGS_DIR)/.env),)
 endif
 export BPP_CONFIGS_DIR
 
+# Budzet polaczen liczy sie W TRAKCIE `make up` (scripts/db-budget.sh --zapisz),
+# a `export` wyzej wzial wartosci sprzed przeliczenia. Srodowisko wygrywa w
+# Compose z .env, wiec kontenery dostawalyby stary budzet az do nastepnego `up`.
+unexport BPP_BUDGET_NGINX_CONN BPP_BUDGET_GUNICORN_LIMIT
+
 # Obraz dla jednorazowych `docker run --rm` (tar/cp na wolumenach): ten sam,
 # na ktorym chodzi backup-runner. Dzialajacy kontener trzyma go przed
 # `docker system prune -af` z konca `make up` - `alpine` znikal po kazdym

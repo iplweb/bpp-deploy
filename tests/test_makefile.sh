@@ -4283,6 +4283,26 @@ test_db_autotune() {
     rm -rf "$t"
 }
 
+test_alert_limitu_globalnego() {
+    yellow "=== Test: alert o odmowach z globalnego limitu nginksa (Alloy -> netdata -> ntfy) ==="
+    # Trzy pliki musza mowic o tej samej metryce — rozjazd = alert, ktory nigdy
+    # sie nie zapali, bez sladu w logach. Samo liczenie: scripts/test-alloy.sh.
+    local n=bpp_nginx_global_limit_rejections_total nd="$REPO_DIR/defaults/netdata"
+    assert_file_contains "Alloy liczy metryke" "\"$n\"" "$REPO_DIR/defaults/alloy/config.alloy"
+    assert_file_contains "netdata zbiera metryke" "^ *- loki_process_custom_$n\$" "$nd/go.d/prometheus.conf"
+    assert_file_contains "alert stoi na wykresie tego kolektora" \
+        "on: prometheus.bpp_nginx_limits.loki_process_custom_$n\$" "$nd/health.d/bpp_global_limit.conf"
+    assert_file_contains "nazwa joba = czlon kontekstu alertu" "name: bpp_nginx_limits\$" "$nd/go.d/prometheus.conf"
+    # Istniejaca instalacja (ma swoj katalog netdata/) dostaje oba pliki.
+    local cfg; cfg="$(mktemp -d)"
+    mkdir -p "$cfg/netdata/go.d" "$cfg/netdata/health.d"
+    printf 'DJANGO_BPP_HOSTNAME=bpp.example.org\n' > "$cfg/.env"
+    BPP_CONFIGS_DIR="$cfg" bash "$REPO_DIR/scripts/ensure-config-files.sh" >/dev/null 2>&1 || true
+    assert_file_exists "make up dokopiowuje go.d/prometheus.conf" "$cfg/netdata/go.d/prometheus.conf"
+    assert_file_exists "make up dokopiowuje health.d/bpp_global_limit.conf" "$cfg/netdata/health.d/bpp_global_limit.conf"
+    rm -rf "$cfg"
+}
+
 test_db_password_not_in_argv() {
     yellow "=== Test: haslo do bazy nie trafia do argv na hoscie (widoczne w ps) ==="
     # Symptom: w trakcie `make db-backup` kazdy lokalny uzytkownik widzial w `ps`
@@ -4347,7 +4367,20 @@ test_db_budget() {
     tmp="$(mktemp -d)"
     mkdir -p "$tmp/cfg" "$tmp/ngx"
     : > "$tmp/repo.env"
-    _bud() { BPP_CONFIGS_DIR="$tmp/cfg" BPP_REPO_ENV="$tmp/repo.env" BPP_BUDGET_NPROC=8 \
+    # Atrapa dockera: baza milczy (exit 1), dopoki test nie ustawi BAZA_MOWI
+    # ("baza=250" / "baza=189\nstart=189"). Bez niej test pytalby prawdziwa
+    # baze, gdyby na tej maszynie stala instalacja BPP.
+    mkdir -p "$tmp/bin"
+    cat > "$tmp/bin/docker" <<'ATRAPA'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$ATRAPA_LOG"
+[ -n "${BAZA_WISI:-}" ] && exec sleep "$BAZA_WISI"
+[ -n "${BAZA_MOWI:-}" ] || { echo "psql: FATAL: password=$DJANGO_BPP_DB_PASSWORD" >&2; exit 1; }
+printf '%b\n' "$BAZA_MOWI"
+ATRAPA
+    chmod +x "$tmp/bin/docker"
+    _bud() { PATH="$tmp/bin:$PATH" ATRAPA_LOG="$tmp/docker.log" DJANGO_BPP_DB_PASSWORD=TajneHaslo9 \
+        BPP_CONFIGS_DIR="$tmp/cfg" BPP_REPO_ENV="$tmp/repo.env" BPP_BUDGET_NPROC=8 \
         bash "$REPO_DIR/scripts/db-budget.sh" "$@" 2>&1 || true; }
     _wart() { grep -E "^$1=" "$tmp/cfg/.env" | tail -1 | cut -d= -f2-; }
     _jest() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (jest '$2', oczekiwano '$3')"; fi; }
@@ -4435,6 +4468,74 @@ test_db_budget() {
     printf 'BPP_APPSERVER_DB_POOL=off\nBPP_DB_RAM=1G\n' > "$tmp/cfg/.env"
     _bud --zapisz >/dev/null
     _jest "external 1G bez puli: nginx 60" "$(_wart BPP_BUDGET_NGINX_CONN)" "60"
+
+    # max_connections WPROST z bazy (SHOW), nie z RAM-u. External bez BPP_DB_RAM
+    # i bez puli: 90 - 40 -> 50; dawniej "RAM bazy nieznany" i brak budzetu.
+    _max() { grep -E '^ *max_connections ' <<<"$1" | tr -s ' '; }
+    printf 'BPP_APPSERVER_DB_POOL=off\n' > "$tmp/cfg/.env"
+    BAZA_MOWI='baza=90' _bud --zapisz >/dev/null
+    _jest "external: nginx z max_connections odczytanego z bazy" "$(_wart BPP_BUDGET_NGINX_CONN)" "50"
+    out="$(BAZA_MOWI='baza=250' _bud)"
+    _jest "make db-budget: zrodlo = baza" "$(_max "$out")" " max_connections 250 (odczytane z bazy: SHOW max_connections)"
+    # Baza milczy -> dotychczasowe wyliczenie z RAM-u, z jawna informacja
+    printf 'BPP_DB_RAM=1G\n' > "$tmp/cfg/.env"
+    out="$(_bud)"
+    _jest "baza milczy: wyliczenie z RAM-u" "$(_max "$out")" " max_connections 100 (wyliczone z RAM-u bazy — baza nie odpowiedziala)"
+    if grep -q "TajneHaslo9" "$tmp/docker.log"; then fail "haslo bazy w argv dockera"; else pass "haslo bazy poza argv dockera"; fi
+    if grep -q "TajneHaslo9" <<<"$out"; then fail "haslo bazy na wyjsciu db-budget"; else pass "haslo bazy poza wyjsciem db-budget"; fi
+
+    # Baza w Dockerze (2g -> 189). Zmieniony RAM, dzialajaca baza ma jeszcze stare
+    # 95, z ktorym wystartowala -> liczy sie nowa wartosc (make up ja wdrozy).
+    : > "$tmp/repo.env"
+    printf 'DBSERVER_MEM_LIMIT=2g\n' > "$tmp/cfg/.env"
+    out="$(BAZA_MOWI='baza=95\nstart=95' _bud)"
+    _jest "zmieniony RAM bazy: nowa wartosc" "$(_max "$out")" \
+        " max_connections 189 (wyliczone z RAM-u bazy; dzialajaca baza ma jeszcze 95, zmiana wejdzie przy make up)"
+    # ALTER SYSTEM: baza ma co innego, niz dostala na starcie -> wygrywa baza
+    out="$(BAZA_MOWI='baza=133\nstart=189' _bud)"
+    _jest "ALTER SYSTEM: wartosc z bazy" "$(_max "$out")" " max_connections 133 (odczytane z bazy: SHOW max_connections)"
+    # Zaokraglenie (1g: 94 w skrypcie, 95 w kontenerze) to nie zmiana strojenia
+    printf 'DBSERVER_MEM_LIMIT=1g\n' > "$tmp/cfg/.env"
+    out="$(BAZA_MOWI='baza=95\nstart=95' _bud)"
+    _jest "roznica z zaokraglenia: wartosc z bazy" "$(_max "$out")" " max_connections 95 (odczytane z bazy: SHOW max_connections)"
+
+    # Baza/docker wisi: limit czasu, exit 0, budzet z RAM-u
+    if command -v timeout >/dev/null 2>&1; then
+        local t0=$SECONDS
+        BAZA_WISI=60 _bud --zapisz >/dev/null
+        if [ $((SECONDS - t0)) -lt 25 ]; then pass "wiszacy docker: --zapisz konczy sie po limicie czasu"; else fail "wiszacy docker: $((SECONDS - t0)) s"; fi
+        _jest "wiszacy docker: budzet z RAM-u" "$(_wart BPP_BUDGET_NGINX_CONN)" "30"
+    fi
+
+    # Kolejka appservera na proces: max(25, 2 x pula + 10)
+    _kol() { printf '%b' "$1" > "$tmp/cfg/.env"; _bud --zapisz >/dev/null; _wart BPP_BUDGET_GUNICORN_LIMIT || true; }
+    _jest "kolejka: pula 15 (domyslna) -> 40" "$(_kol 'X=1\n')" "40"
+    _jest "kolejka: pula 6 -> 25" "$(_kol 'DJANGO_BPP_DB_POOL_MAX_SIZE=6\n')" "25"
+    _jest "kolejka: bez puli nie ruszamy (stara wartosc znika)" \
+        "$(_kol 'BPP_APPSERVER_DB_POOL=0\nBPP_BUDGET_GUNICORN_LIMIT=40\n')" ""
+    _kpok() { printf '%b' "$1" > "$tmp/cfg/.env"; _bud | grep '^ *kolejka appservera' | tr -s ' '; }
+    _jest "make db-budget: kolejka z budzetu" "$(_kpok 'X=1\n')" " kolejka appservera 40 na proces (z budzetu: max(25, 2 x 15 + 10)) — ponad to 503"
+    _jest "make db-budget: kolejka jawna" "$(_kpok 'GUNICORN_LIMIT_CONCURRENCY=60\n')" " kolejka appservera 60 na proces (jawnie w .env) — ponad to 503"
+    _jest "make db-budget: kolejka 0" "$(_kpok 'GUNICORN_LIMIT_CONCURRENCY=0\n')" " kolejka appservera bez limitu (GUNICORN_LIMIT_CONCURRENCY=0)"
+
+    # Compose: jawna (takze 0) > budzet > pusta; a przez `make` kontenery maja
+    # dostac budzet zapisany W TYM przebiegu, nie wyeksportowany stary.
+    if docker compose version >/dev/null 2>&1; then
+        _gun() { printf "DJANGO_BPP_HOST_BACKUP_DIR=$tmp\n%b" "$1" > "$tmp/cfg/.env"
+            (cd "$REPO_DIR" && env -u GUNICORN_LIMIT_CONCURRENCY -u BPP_BUDGET_GUNICORN_LIMIT BPP_CONFIGS_DIR="$tmp/cfg" \
+                docker compose config appserver 2>/dev/null) | grep -E '^ *GUNICORN_LIMIT_CONCURRENCY:' | head -1 | tr -d ' "'; }
+        _jest "compose: kolejka z budzetu" "$(_gun 'BPP_BUDGET_GUNICORN_LIMIT=25\n')" "GUNICORN_LIMIT_CONCURRENCY:25"
+        _jest "compose: jawne 0 wygrywa z budzetem" "$(_gun 'BPP_BUDGET_GUNICORN_LIMIT=25\nGUNICORN_LIMIT_CONCURRENCY=0\n')" "GUNICORN_LIMIT_CONCURRENCY:0"
+        _jest "compose: bez budzetu pusta (domyslna obrazu)" "$(_gun 'X=1\n')" "GUNICORN_LIMIT_CONCURRENCY:"
+    else
+        skip_or_fail "docker compose niedostepny — pomijam GUNICORN_LIMIT_CONCURRENCY w compose"
+    fi
+    printf 'BPP_BUDGET_NGINX_CONN=11\nBPP_BUDGET_GUNICORN_LIMIT=77\n' > "$tmp/cfg/.env"
+    printf 'include %s/Makefile\nproba-budzetu:\n\t@env | grep -c "^BPP_BUDGET_" || true\n' "$REPO_DIR" > "$tmp/proba.mk"
+    printf 'BPP_CONFIGS_DIR=%s\n' "$tmp/cfg" > "$tmp/.env"
+    cp -R "$REPO_DIR/mk" "$tmp/mk"
+    _jest "make nie eksportuje starego budzetu do compose" \
+        "$(make -s --no-print-directory -C "$tmp" -f proba.mk proba-budzetu 2>/dev/null | tail -1)" "0"
 
     # Fail-open: brak .env nie wywraca make up
     rc=0; BPP_CONFIGS_DIR="$tmp/brak" bash "$REPO_DIR/scripts/db-budget.sh" --zapisz >/dev/null 2>&1 || rc=$?
@@ -5174,6 +5275,7 @@ test_restore_server_wiring
 test_db_autotune_external
 test_db_autotune
 test_db_budget
+test_alert_limitu_globalnego
 test_db_password_not_in_argv
 test_stop_db_consumers
 test_up_stops_consumers_first
