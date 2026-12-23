@@ -480,9 +480,27 @@ a nie jako zmienna eksportowana z Makefile — inaczej gołe `docker compose up`
 (bez make) widziałoby pusty label i restartowało bazę, a następny `make up` —
 znowu. Fail-open: błąd liczenia = brak zapisu, `up` idzie dalej.
 
+**`unexport BPP_INFRA_FILES_HASH` w `Makefile` jest konieczny.** Make wczytuje
+i eksportuje cały `.env` przy starcie, czyli **przed** przeliczeniem sumy, a w Compose
+środowisko wygrywa z `.env`. Bez `unexport` label dostawał starą sumę. Skrypty mimo to
+wchodziły od razu, bo nowa suma trafia do kontenera także przez `env_file` i to ona
+wymuszała odtworzenie. Label doganiał ją dopiero przy następnym `make up`, które
+**restartowało bazę drugi raz, bez powodu**. Zmierzone na prawdziwym `dbserver`
+(Compose 5.8, jedna zmiana skryptu, potem trzy razy `up`):
+
+| `up` po zmianie skryptu | Bez `unexport` | Z `unexport` |
+|---|---|---|
+| 1. | odtworzony, nowe skrypty, label **stary** | odtworzony, nowe skrypty, label nowy |
+| 2. (nic się nie zmieniło) | **odtworzony znowu** | bez zmian |
+| 3. (nic się nie zmieniło) | bez zmian | bez zmian |
+
+Pilnuje tego `test_db_budget` (razem z `BPP_BUDGET_*`, ten sam mechanizm).
+
 **Zgodność wstecz:** pierwszy `make up` po aktualizacji dopisuje zmienną do `.env`,
 co zmienia env `dbserver` → jednorazowe odtworzenie (zmierzone). To samo raz
 po usunięciu pgbouncera (z sumy wypadł `pgbouncer/entrypoint.sh`).
+Sam `unexport` bazy nie odtwarza, chyba że poprzedni `make up` zostawił w labelu
+starą sumę: wtedy pierwszy `make up` wykonuje ten zaległy, drugi restart.
 Później tylko przy realnej zmianie. Żadnej ręcznej edycji. Gdy
 `docker compose config --services` zawiedzie, lista usług jest pusta i druga
 komenda robi `up --force-recreate` **całego** stacka — czyli dawne zachowanie.
