@@ -205,6 +205,11 @@ floodzie baza kończy na `too many clients` (incydent z 27.09.2026 —
 - `GUNICORN_LIMIT_CONCURRENCY × WEB_CONCURRENCY` musi zostać **wyraźnie poniżej**
   `max_connections` PostgreSQL (autotune: 100 na każdy 1 GB RAM bazy, maks. 250),
   z zapasem na Celery, authserver i monitoring.
+- Przy wielu procesach **zmniejsz go** (np. 25 przy `WEB_CONCURRENCY=12` i puli 6
+  na proces). Appserver liczy też żądania, których klient już nie czeka, a nginx
+  ich miejsce oddał następnym — przy zatorze po restarcie kolejka 80 żądań na
+  6 połączeń z bazą to minuty czekania i `PoolTimeout`. Krótka kolejka odrzuca
+  nadmiar od razu. Zostaw zapas na WebSockety (otwarte karty redaktorów).
 - Zmienna jest czytana przez obraz BPP z tą zmianą; na starszym obrazie nie działa
   (bez błędu). Nazwa to celowo nie `UVICORN_…`, bo tryb deweloperski
   (`uvicorn --reload`) czyta zmienne `UVICORN_*` sam.

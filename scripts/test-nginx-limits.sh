@@ -136,6 +136,7 @@ start_webserver() {
         -v "$W/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro" \
         -v "$W/modsecurity-override.conf.template:/etc/nginx/templates/modsecurity.d/modsecurity-override.conf.template:ro" \
         -v "$W/00-log-format.conf:/etc/nginx/conf.d/00-log-format.conf:ro" \
+        -v "$W/maintenance.html:/usr/share/nginx/html/maintenance.html:ro" \
         -v "$W/security-headers.conf:/etc/nginx/conf.d/security-headers.conf:ro" \
         -v "$W/_bpp-locations.conf:/etc/nginx/bpp-templates/_bpp-locations.conf:ro" \
         -v "$W/vhost.conf.template:/etc/nginx/bpp-templates/vhost.conf.template:ro" \
@@ -547,6 +548,28 @@ PY
     docker rm -f "$BACK-auth" >/dev/null 2>&1
 else
     zle "nginx nie wstal (licznik)"
+fi
+
+echo "== appserver nie nasluchuje: 503 + Retry-After, nie 502 =="
+# Na koncu, bo zatrzymuje proces atrapy. Kontener z ta sama nazwa i adresem
+# zostaje, tylko nikt nie slucha na :8000 — jak appserver w trakcie migracji.
+docker rm -f "$BACK" >/dev/null 2>&1
+docker run -d --name "$BACK" --network "$NET" --network-alias appserver \
+    python:3-alpine sleep 600 >/dev/null
+if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_NGINX_IP_RATE=0; then
+    for sciezka in / /admin/ /api/v1/; do
+        H="$(klient a "curl -sk -D - -o /dev/null \$U$sciezka" | tr -d '\r')"
+        if grep -q '^HTTP/[0-9.]* 503' <<<"$H" && grep -qi '^retry-after: 600$' <<<"$H" \
+            && grep -qi '^cache-control: no-store$' <<<"$H" && grep -qi '^strict-transport-security:' <<<"$H"; then
+            ok "$sciezka: 503, Retry-After, no-store, HSTS"
+        else
+            zle "$sciezka: $H"
+        fi
+    done
+    R="$(klient a 'curl -sk $U/')"
+    grep -qi '<title>' <<<"$R" && ok "tresc: strona konserwacji" || zle "brak strony konserwacji: ${R:0:200}"
+else
+    zle "nginx nie wstal (appserver nie nasluchuje)"
 fi
 
 echo

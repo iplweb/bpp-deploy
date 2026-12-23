@@ -42,7 +42,7 @@ sufit długoterminowy, `burst` to chwilowa górka ponad niego (≈ 1 s zapasu).
 
 Domyślnie odrzucenie `limit_req` zwraca **503**. W tym deploymencie byłoby to
 podwójnie szkodliwe, bo `_bpp-locations.conf` ma
-`error_page 502 503 504 /maintenance.html;` — zdławiony user dostałby stronę
+`error_page 503 504 /maintenance.html;` — zdławiony user dostałby stronę
 **„konserwacja"**, a Netdata zaalarmowałaby na 5xx. Dlatego ustawione jest
 globalnie:
 

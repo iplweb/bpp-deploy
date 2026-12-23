@@ -63,7 +63,7 @@ Sesja wypisuje statusy z upływem czasu:
 |---|---|---|
 | Baner (przed odcięciem) | Pasek z komunikatem i tykającym licznikiem do przerwy | To samo |
 | Blokada (po odcięciu) | Strona przerwy, HTTP **503**, z godziną powrotu | Serwis działa normalnie (można dokończyć pracę) |
-| Trwa `make run` | Statyczna strona „konserwacja" (502 z nginxa — Django nie żyje) | To samo |
+| Trwa `make run` | Statyczna strona „konserwacja" (503 z nginxa z `Retry-After: 600` — Django nie żyje) | To samo |
 | Po zdjęciu | Serwis działa | Serwis działa |
 
 Blokada **nie obejmuje** `/admin/`, `/static/` i `/media/` — to celowe: panel admina
