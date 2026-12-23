@@ -4508,9 +4508,9 @@ ATRAPA
     local _pm='POSTGRESQL_CONF_max_connections' _sb='POSTGRESQL_CONF_shared_buffers=1GB\n'
     local _puste="$_dom puste $_pm w .env" _bez="$_dom sa POSTGRESQL_CONF_*, ale bez max_connections"
     _conf() { # .env, autotune.env ('' = brak pliku)
-        printf "DBSERVER_MEM_LIMIT=2g\n$1" > "$tmp/cfg/.env"
+        printf '%b' "DBSERVER_MEM_LIMIT=2g\n$1" > "$tmp/cfg/.env"
         rm -rf "$tmp/cfg/postgresql"
-        if [ -n "$2" ]; then mkdir "$tmp/cfg/postgresql"; printf "$2" > "$tmp/cfg/postgresql/autotune.env"; fi
+        if [ -n "$2" ]; then mkdir "$tmp/cfg/postgresql"; printf '%b' "$2" > "$tmp/cfg/postgresql/autotune.env"; fi
         _max "$(_bud)"
     }
     _jest "pusta w .env + autotune.env: domyslne PostgreSQL" "$(_conf "$_pm=\n" "$_pm=70\n$_sb")" "$_puste — $_cisza"
@@ -4522,7 +4522,7 @@ ATRAPA
     _jest "wartosc z .env wygrywa z plikiem"                 "$(_conf "$_pm=\"80\" # recznie\n" "$_pm=70\n$_sb")" " max_connections 80 (z $_pm — $_cisza"
     _jest "wartosc z komentarzem bez cudzyslowu"             "$(_conf "$_pm=80 # recznie\n" "$_pm=70\n$_sb")" " max_connections 80 (z $_pm — $_cisza"
     # Dzialajaca baza ma jeszcze 70 z pliku, .env juz ja kasuje -> liczy sie 100...
-    printf "$_pm=\n" > "$tmp/cfg/.env"; printf "$_pm=70\n$_sb" > "$tmp/cfg/postgresql/autotune.env"
+    printf '%b' "$_pm=\n" > "$tmp/cfg/.env"; printf '%b' "$_pm=70\n$_sb" > "$tmp/cfg/postgresql/autotune.env"
     out="$(BAZA_MOWI='baza=70\nstart=70' _bud)"
     _jest "wykasowany parametr: nowa wartosc" "$(_max "$out")" "$_puste; dzialajaca baza ma jeszcze 70, zmiana wejdzie przy make up)"
     # ...i odwrotnie: wystartowala z domyslnym 100, a .env juz go nie kasuje
