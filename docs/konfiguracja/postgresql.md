@@ -78,10 +78,13 @@ Ustawienia PostgreSQL (`shared_buffers`, `max_connections`, `work_mem`, WAL,
 równoległość, **parametry dysku**) liczy **host**, a kontener tylko je przepisuje.
 
 ```bash
-make stop             # pomiar dysku przy zatrzymanym stacku
-make db-autotune      # liczy i zapisuje $BPP_CONFIGS_DIR/postgresql/autotune.env
-make up               # dbserver startuje z nowymi ustawieniami
+make db-autotune      # BPP działa; liczy i zapisuje $BPP_CONFIGS_DIR/postgresql/autotune.env
 ```
+
+Nic się przy tym nie zatrzymuje. Baza przeczyta plik przy najbliższym wdrożeniu
+(`make up`, `make run`, auto-update), które i tak odtwarza kontenery, więc strojenie nie
+kosztuje osobnej przerwy. `make up` tylko po to, żeby ustawienia weszły od razu, odtwarza
+cały stack — ok. 2–3 minuty niedostępności.
 
 **Skąd wartości:**
 
@@ -182,19 +185,21 @@ go ponownie.
 zakłócony), tylko wypisuje jedną linię z podpowiedzią. Gdy plik już jest, `make up`
 nie mierzy nigdy; jeśli od pomiaru zmieniły się limity bazy (np.
 `make configure-resources` przeliczył `DBSERVER_MEM_LIMIT`), wypisuje ostrzeżenie
-„przelicz: `make stop && make db-autotune && make up`". Bez sudo z hasłem — w `make up`
+„przelicz: `make db-autotune` (bez zatrzymywania BPP), potem `make up`". Bez sudo z hasłem — w `make up`
 instalacja `fio` próbuje tylko `sudo -n`. Pomija się w trybie bazy zewnętrznej, na
 macOS/Windows i przy `BPP_SKIP_DB_AUTOTUNE=1`.
 
-Jawne `make db-autotune` przy działającym `dbserverze` odmawia (`FORCE=1` = mierz mimo to).
+**Pomiar przy działającej bazie.** Ruch może latencję tylko zawyżyć, więc klasa „szybki"
+jest wiarygodna i jawne `make db-autotune` zapisuje ją od razu. Klasa „średni" albo
+„wolny" może być skutkiem ruchu: skrypt nic nie zapisuje i kończy się błędem. Powtórz
+pomiar przy mniejszym ruchu, a gdy wynik się powtarza, przyjmij go: `make db-autotune
+FORCE=1`.
 
-**Migracja istniejących instalacji** — na każdym hoście, w oknie serwisowym:
+**Migracja istniejących instalacji** — na każdym hoście, przed zwykłym wdrożeniem:
 
 ```bash
-git pull
-make stop
 make db-autotune     # sprawdź wypisane wartości i klasę dysku
-make up
+make run             # wdrożenie jak zwykle; dbserver wstaje z nowymi ustawieniami
 ```
 
 Bez tego kroku nic się nie psuje: baza dalej stroi się sama w kontenerze, tylko bez

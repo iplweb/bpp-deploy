@@ -239,7 +239,7 @@ help:
 	@echo "    proba-odtworzenia    - Proba odtworzenia z kopii zdalnej w shadow stacku (produkcja nietknieta)"
 	@echo "    restore              - Restore db+media from tar.gz pair (newest by default)"
 	@echo "                           Flags: PICK=1 TIMESTAMP=... DB_ONLY=1 MEDIA_ONLY=1 NO_SAFETY=1 YES=1"
-	@echo "    db-autotune          - Strojenie PostgreSQL z limitow bazy + pomiar dysku (fio) -> postgresql/autotune.env (stack zatrzymany)"
+	@echo "    db-autotune          - Strojenie PostgreSQL z limitow bazy + pomiar dysku (fio) -> postgresql/autotune.env (bez zatrzymywania BPP)"
 	@echo "    dbshell              - Django database shell"
 	@echo "    dbshell-psql         - Direct PostgreSQL shell"
 	@echo ""

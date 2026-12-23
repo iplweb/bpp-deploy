@@ -4,7 +4,7 @@
 # ============================================================================
 #   make db-autotune            # policz i zapisz $BPP_CONFIGS_DIR/postgresql/autotune.env
 #   make db-autotune DIR=/sciezka   # zmierz dysk w podanym katalogu
-#   make db-autotune FORCE=1    # takze przy dzialajacym dbserverze (pomiar zaklocony)
+#   make db-autotune FORCE=1    # przyjmij wynik inny niz "szybki" takze przy dzialajacej bazie
 #   bash scripts/db-autotune.sh --auto   # krok `make up` (patrz nizej)
 #
 # Co liczy:
@@ -32,9 +32,11 @@
 # Migracja: blok "# >>> make db-autotune ... # <<< make db-autotune" w .env
 # (wczesna wersja tej galezi) jest przenoszony do autotune.env i usuwany z .env.
 #
-# Kiedy wolno mierzyc: przy ZATRZYMANYM dbserverze. Rownolegle startujace
-# kontenery i ruch na bazie zawyzaja latencje. Jawne `make db-autotune` przy
-# dzialajacym dbserverze odmawia (FORCE=1 = mimo to).
+# Kiedy wolno mierzyc: jawne `make db-autotune` takze przy DZIALAJACYM BPP (sam
+# zapis pliku niczego nie restartuje). Ruch na bazie moze latencje tylko ZAWYZYC,
+# wiec klasa "szybki" jest wtedy wiarygodna i zapisujemy ja od razu. Klasa
+# "sredni"/"wolny" przy dzialajacej bazie moze byc skutkiem ruchu: plik zostaje
+# bez zmian, exit 1 (FORCE=1 = przyjmij mimo to).
 #
 # --auto (krok `make up`, fail-open — zawsze exit 0):
 #   * autotune.env jest -> nic nie mierzy; ostrzega tylko, gdy od pomiaru
@@ -224,7 +226,7 @@ if [ "$AUTO" -eq 1 ]; then
         if [ -n "$_bylo" ] && [ "$_bylo" != "$WEJSCIE_TXT" ]; then
             uwaga "strojenie PostgreSQL (make db-autotune) liczone dla: $_bylo"
             uwaga "  teraz w .env:                                    $WEJSCIE_TXT"
-            uwaga "  -> przelicz przy zatrzymanym stacku: make stop && make db-autotune && make up"
+            uwaga "  -> przelicz: make db-autotune (bez zatrzymywania BPP), potem make up"
         fi
         exit 0
     fi
@@ -232,7 +234,7 @@ if [ "$AUTO" -eq 1 ]; then
     dbserver_dziala; _st=$?
     if [ "$_st" -eq 0 ]; then
         echo "  db-autotune: brak $TUNE_FILE, a dbserver dziala — nie mierze dysku (wynik bylby zaklocony)." >&2
-        echo "               Baza dalej stroi sie sama (autotune.sh). Przy okazji: make stop && make db-autotune && make up" >&2
+        echo "               Baza dalej stroi sie sama (autotune.sh). Przy okazji: make db-autotune (bez zatrzymywania BPP)" >&2
         exit 0
     elif [ "$_st" -eq 2 ]; then
         echo "  db-autotune: pominiety (docker compose ps nie odpowiada)" >&2
@@ -241,11 +243,7 @@ if [ "$AUTO" -eq 1 ]; then
     echo "  db-autotune: pierwsze strojenie PostgreSQL na tym hoscie (stack zatrzymany, ~10 s)..."
 else
     dbserver_dziala; _st=$?
-    if [ "$_st" -eq 0 ] && [ "${FORCE:-}" != "1" ]; then
-        blad "dbserver dziala — pomiar dysku bylby zaklocony. Zatrzymaj stack: make stop && make db-autotune && make up
-       (albo FORCE=1, jesli wiesz, co robisz)"
-    fi
-    [ "$_st" -eq 0 ] && uwaga "FORCE=1: mierze przy dzialajacym dbserverze — latencja moze wyjsc zawyzona"
+    [ "$_st" -eq 0 ] && info "dbserver dziala — mierze bez zatrzymywania (ruch na bazie moze latencje tylko zawyzyc)"
 fi
 
 SUDO=""
@@ -522,6 +520,10 @@ fi
 
 if [ -n "$LAT_US" ]; then
     KLASA="$(dbtune_class_from_latency_us "$LAT_US")"
+    if [ "$AUTO" -eq 0 ] && [ "$_st" -eq 0 ] && [ "$KLASA" != szybki ] && [ "${FORCE:-}" != "1" ]; then
+        blad "dysk wyszedl '$KLASA' ($LAT_US us), ale dbserver dziala — to moze byc skutek ruchu na bazie. Nic nie zapisuje.
+       Powtorz przy mniejszym ruchu; gdy wynik sie powtarza, przyjmij go: make db-autotune FORCE=1"
+    fi
     DYSK_WYNIK="$METODA: srednio $(LC_ALL=C awk -v u="$LAT_US" 'BEGIN { printf "%.2f", u / 1000 }') ms${POMIAR_IOPS:+, $POMIAR_IOPS IOPS} -> klasa $KLASA"
     case "$SYSFS_KLASA:$KLASA" in
         hdd:szybki|hdd:sredni) DYSK_WYNIK="$DYSK_WYNIK (sysfs mowi rotational=1 — typowe w VM, wygrywa pomiar)" ;;
@@ -590,6 +592,11 @@ grep '^POSTGRESQL_CONF_' "$TUNE_FILE" | sed 's/^/      /'
 [ -n "${NADPISANE// /}" ] && info "  Nadpisane w .env (wygrywaja z plikiem): $NADPISANE"
 if [ "$AUTO" -eq 0 ]; then
     echo
-    info "Zastosuj: make up   (dbserver zostanie odtworzony — krotka przerwa w dostepie do bazy)"
+    if [ "$_st" -eq 0 ]; then
+        info "Baza dziala jeszcze na starych ustawieniach. Nowe wejda przy najblizszym wdrozeniu"
+        info "(make up / make run / auto-update) — bez dodatkowej przerwy. Nic wiecej nie trzeba robic."
+    else
+        info "Zastosuj: make up"
+    fi
 fi
 exit 0

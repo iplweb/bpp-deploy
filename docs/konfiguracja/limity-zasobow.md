@@ -95,7 +95,7 @@ pamięć (stąd nocny restart `kill 1`).
     `DBSERVER_CPU_LIMIT`, mierzy dysk i zapisuje wynik w `$BPP_CONFIGS_DIR/postgresql/autotune.env`
     (`POSTGRESQL_CONF_*`; własne nadpisania w `.env` wygrywają).
     **Po zmianie limitów** (`make configure-resources`) przelicz:
-    `make stop && make db-autotune && make up` — `make up` przypomni o tym ostrzeżeniem.
+    `make db-autotune` (bez zatrzymywania BPP), potem `make up` — `make up` przypomni o tym ostrzeżeniem.
     Instalacje bez `make db-autotune` stroją się jak dotąd przy starcie kontenera, z limitu
     pamięci cgroup. Nie trzeba ręcznie edytować `postgresql.conf`. Szczegóły:
     [PostgreSQL](postgresql.md#db-autotune). `workerserver` przejął wagę dwóch poprzednich

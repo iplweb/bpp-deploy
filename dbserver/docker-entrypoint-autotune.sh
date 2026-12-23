@@ -51,7 +51,7 @@ else
   sh "$AUTOTUNE_SCRIPT" > /postgresql_optimized.conf
   if [ "${BPP_AUTOTUNE_IGNORE_CONF:-}" != "1" ]; then
     echo "autotune: strojenie z cgroup kontenera; dysk nie jest mierzony (random_page_cost = domyslne 4.0)." >&2
-    echo "autotune: na hoscie uruchom 'make stop && make db-autotune && make up' (docs/konfiguracja/postgresql.md#db-autotune)." >&2
+    echo "autotune: na hoscie uruchom 'make db-autotune' (bez zatrzymywania BPP; docs/konfiguracja/postgresql.md#db-autotune)." >&2
   fi
 fi
 

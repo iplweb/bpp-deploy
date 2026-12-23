@@ -4242,9 +4242,20 @@ test_db_autotune() {
             fail "--auto przy dzialajacym dbserverze: rc=$rc out=$out"
         fi
     fi
-    # jawne przy dzialajacym dbserverze: odmowa
-    NODOCKER=0 _uruchom
-    if [ "$rc" -eq 1 ] && [ ! -e "$plik" ]; then pass "jawne przy dzialajacym dbserverze: odmowa"; else fail "jawne przy dzialajacym: rc=$rc"; fi
+    # jawne przy dzialajacym dbserverze: ruch moze latencje tylko zawyzyc, wiec
+    # "szybki" przyjmujemy, a wolniejsza klase dopiero z FORCE=1
+    if [ "$linux" -eq 1 ]; then
+        LAT=5000 NODOCKER=0 _uruchom
+        if [ "$rc" -eq 1 ] && [ ! -e "$plik" ] && grep -q 'FORCE=1' <<<"$out"; then pass "dbserver dziala, dysk wolny: odmowa, brak pliku"; else fail "dbserver dziala, dysk wolny: rc=$rc out=$out"; fi
+        LAT=5000 NODOCKER=0 FORCE=1 _uruchom
+        if [ "$rc" -eq 0 ] && grep -q 'random_page_cost=4.0' "$plik"; then pass "dbserver dziala, dysk wolny, FORCE=1: zapisane"; else fail "FORCE=1 przy dzialajacym: rc=$rc out=$out"; fi
+        NODOCKER=0 _uruchom
+        if [ "$rc" -eq 0 ] && grep -q 'random_page_cost=1.1' "$plik"; then pass "dbserver dziala, dysk szybki: zapisane bez zatrzymywania"; else fail "dysk szybki przy dzialajacym: rc=$rc out=$out"; fi
+        cp "$plik" "$t/plik.przed"
+        LAT=1000 NODOCKER=0 _uruchom
+        if [ "$rc" -eq 1 ] && cmp -s "$plik" "$t/plik.przed"; then pass "odmowa nie rusza istniejacego autotune.env"; else fail "odmowa ruszyla plik: rc=$rc"; fi
+        rm -f "$plik"
+    fi
     rm -f "$t/bin/docker"
 
     # --- --auto, brak pliku, stack zatrzymany -> pierwsze strojenie (Linux)

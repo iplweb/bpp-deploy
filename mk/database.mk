@@ -165,8 +165,9 @@ db-autotune-external:
 # Strojenie bazy w DOCKERZE liczone na hoscie: RAM/CPU z DBSERVER_MEM_LIMIT /
 # DBSERVER_CPU_LIMIT + pomiar dysku (fio) -> $BPP_CONFIGS_DIR/postgresql/autotune.env
 # (nadpisania: POSTGRESQL_CONF_* w .env).
-# Przy ZATRZYMANYM stacku (inaczej odmawia; FORCE=1 = mimo to). Potem make up.
-#   make stop && make db-autotune && make up
+# Bez zatrzymywania BPP; nowe ustawienia wchodza przy najblizszym make up / run.
+# Klasa dysku inna niz "szybki" przy dzialajacej bazie: odmowa zapisu (FORCE=1 = przyjmij).
+#   make db-autotune
 #   make db-autotune DIR=/sciezka/na/dysku/z/danymi
 .PHONY: db-autotune db-autotune-auto
 db-autotune:

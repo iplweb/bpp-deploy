@@ -97,8 +97,8 @@ make db-backup        # Backup bazy (równoległy pg_dump, tar.gz)
 make dbshell          # Django database shell
 make dbshell-psql     # Bezpośredni psql
 make upgrade-postgres # Upgrade major wersji PostgreSQL (np. 16.13 → 18.3)
-make db-autotune      # Strojenie PostgreSQL: limity bazy + pomiar dysku (fio) -> postgresql/autotune.env; stack zatrzymany
-                      #   (make stop && make db-autotune && make up; DIR=/ścieżka, FORCE=1)
+make db-autotune      # Strojenie PostgreSQL: limity bazy + pomiar dysku (fio) -> postgresql/autotune.env; bez zatrzymywania BPP,
+                      #   działa od najbliższego make up / make run (DIR=/ścieżka, FORCE=1)
 make db-autotune-external RAM=16G CPU=8 DISK=ssd  # Gotowiec postgresql.conf dla bazy zewnętrznej
 ```
 
