@@ -4532,11 +4532,11 @@ ATRAPA
     else
         skip_or_fail "docker compose niedostepny — pomijam GUNICORN_LIMIT_CONCURRENCY w compose"
     fi
-    printf 'BPP_BUDGET_NGINX_CONN=11\nBPP_BUDGET_GUNICORN_LIMIT=77\n' > "$tmp/cfg/.env"
-    printf 'include %s/Makefile\nproba-budzetu:\n\t@env | grep -c "^BPP_BUDGET_" || true\n' "$REPO_DIR" > "$tmp/proba.mk"
+    printf 'BPP_BUDGET_NGINX_CONN=11\nBPP_BUDGET_GUNICORN_LIMIT=77\nBPP_INFRA_FILES_HASH=111\n' > "$tmp/cfg/.env"
+    printf 'include %s/Makefile\nproba-budzetu:\n\t@env | grep -cE "^BPP_(BUDGET_|INFRA_FILES_HASH)" || true\n' "$REPO_DIR" > "$tmp/proba.mk"
     printf 'BPP_CONFIGS_DIR=%s\n' "$tmp/cfg" > "$tmp/.env"
     cp -R "$REPO_DIR/mk" "$tmp/mk"
-    _jest "make nie eksportuje starego budzetu do compose" \
+    _jest "make nie eksportuje starego budzetu ani sumy plikow bazy do compose" \
         "$(make -s --no-print-directory -C "$tmp" -f proba.mk proba-budzetu 2>/dev/null | tail -1)" "0"
 
     # Fail-open: brak .env nie wywraca make up
