@@ -4501,6 +4501,39 @@ ATRAPA
     out="$(BAZA_MOWI='baza=95\nstart=95' _bud)"
     _jest "roznica z zaokraglenia: wartosc z bazy" "$(_max "$out")" " max_connections 95 (odczytane z bazy: SHOW max_connections)"
 
+    # Ustawienia POSTGRESQL_CONF_*: liczy sie to, z czym baza NAPRAWDE wystartuje
+    # (dbserver/conf-z-env.sh; zmierzone na postgres:16.13 i 18.4). Pusta wartosc
+    # w .env kasuje parametr z autotune.env -> domyslne PostgreSQL, a nie 70 ani RAM.
+    local _dom=" max_connections 100 (domyslne PostgreSQL:" _cisza="baza nie odpowiedziala)"
+    local _pm='POSTGRESQL_CONF_max_connections' _sb='POSTGRESQL_CONF_shared_buffers=1GB\n'
+    local _puste="$_dom puste $_pm w .env" _bez="$_dom sa POSTGRESQL_CONF_*, ale bez max_connections"
+    _conf() { # .env, autotune.env ('' = brak pliku)
+        printf '%b' "DBSERVER_MEM_LIMIT=2g\n$1" > "$tmp/cfg/.env"
+        rm -rf "$tmp/cfg/postgresql"
+        if [ -n "$2" ]; then mkdir "$tmp/cfg/postgresql"; printf '%b' "$2" > "$tmp/cfg/postgresql/autotune.env"; fi
+        _max "$(_bud)"
+    }
+    _jest "pusta w .env + autotune.env: domyslne PostgreSQL" "$(_conf "$_pm=\n" "$_pm=70\n$_sb")" "$_puste — $_cisza"
+    _jest "pusta w cudzyslowie: tak samo"                    "$(_conf "$_pm=\"\"\n" "$_pm=70\n$_sb")" "$_puste — $_cisza"
+    _jest "pusta + inne ustawienie w .env, bez pliku"        "$(_conf "$_pm=\n$_sb" "")" "$_puste — $_cisza"
+    _jest "inne ustawienia, max_connections nigdzie"         "$(_conf "$_sb" "")" "$_bez — $_cisza"
+    _jest "pusta i nic innego: autotune z RAM-u"             "$(_conf "$_pm=\n" "")" " max_connections 189 (wyliczone z RAM-u bazy — $_cisza"
+    _jest "pusta + plik z samym max_connections: z RAM-u"    "$(_conf "$_pm=\n" "$_pm=70\n")" " max_connections 189 (wyliczone z RAM-u bazy — $_cisza"
+    _jest "wartosc z .env wygrywa z plikiem"                 "$(_conf "$_pm=\"80\" # recznie\n" "$_pm=70\n$_sb")" " max_connections 80 (z $_pm — $_cisza"
+    _jest "wartosc z komentarzem bez cudzyslowu"             "$(_conf "$_pm=80 # recznie\n" "$_pm=70\n$_sb")" " max_connections 80 (z $_pm — $_cisza"
+    # Dzialajaca baza ma jeszcze 70 z pliku, .env juz ja kasuje -> liczy sie 100...
+    printf '%b' "$_pm=\n" > "$tmp/cfg/.env"; printf '%b' "$_pm=70\n$_sb" > "$tmp/cfg/postgresql/autotune.env"
+    out="$(BAZA_MOWI='baza=70\nstart=70' _bud)"
+    _jest "wykasowany parametr: nowa wartosc" "$(_max "$out")" "$_puste; dzialajaca baza ma jeszcze 70, zmiana wejdzie przy make up)"
+    # ...i odwrotnie: wystartowala z domyslnym 100, a .env juz go nie kasuje
+    : > "$tmp/cfg/.env"
+    out="$(BAZA_MOWI='baza=100\nstart=domyslne' _bud)"
+    _jest "parametr przywrocony: nowa wartosc" "$(_max "$out")" " max_connections 70 (z $_pm; dzialajaca baza ma jeszcze 100, zmiana wejdzie przy make up)"
+    # ALTER SYSTEM przy domyslnym starcie: dalej wygrywa baza
+    out="$(BAZA_MOWI='baza=133\nstart=domyslne' _bud)"
+    _jest "ALTER SYSTEM przy domyslnym starcie: wartosc z bazy" "$(_max "$out")" " max_connections 133 (odczytane z bazy: SHOW max_connections)"
+    rm -rf "$tmp/cfg/postgresql"; : > "$tmp/cfg/.env"
+
     # Baza/docker wisi: limit czasu, exit 0, budzet z RAM-u
     if command -v timeout >/dev/null 2>&1; then
         local t0=$SECONDS
