@@ -77,7 +77,8 @@ instalacja nie wymaga żadnych zmian).
     (`owasp/modsecurity-crs:4.31.0-nginx-202612200312`) w **dwóch** miejscach:
     `webserver-init` i `webserver`. `make test-waf` i `make test-nginx-limits`
     czytają ten tag z compose, więc testują dokładnie to, co pójdzie na
-    produkcję. Aktualizacja CRS = podbij tag w obu miejscach, puść
+    produkcję. Za tagiem stoi suma `@sha256:…`. Aktualizacja CRS = podbij tag
+    i sumę w obu miejscach, puść
     `make test-waf` (lokalnie, z nowym obrazem) i dopiero wtedy wdrażaj.
     Inny lokalny obraz bez pobierania: `WAF_TEST_IMAGE=... make test-waf`.
 

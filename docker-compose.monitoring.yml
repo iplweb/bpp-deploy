@@ -8,7 +8,7 @@ services:
 
   # Logging and monitoring stack
   dozzle:
-    image: amir20/dozzle:v10.2.1
+    image: amir20/dozzle:v10.2.1@sha256:6bdfca41441987648ea2af525f61cdde316df6c433aab6ffdfc64cdd72bfe279
     restart: unless-stopped
     logging: *default-logging
     volumes:
@@ -30,7 +30,7 @@ services:
           cpus: "${DOZZLE_CPU_LIMIT:-0.25}"
 
   loki:
-    image: grafana/loki:3.7.1
+    image: grafana/loki:3.7.1@sha256:73e905b51a7f917f7a1075e4be68759df30226e03dcb3cd2213b989cc0dc8eb4
     restart: unless-stopped
     logging: *default-logging
     # -validation.discover-log-levels=false WYLACZA wbudowana detekcje poziomu
@@ -83,7 +83,7 @@ services:
           cpus: "${LOKI_CPU_LIMIT:-0.5}"
 
   grafana:
-    image: grafana/grafana:12.4.2
+    image: grafana/grafana:12.4.2@sha256:83749231c3835e390a3144e5e940203e42b9589761f20ef3169c716e734ad505
     restart: unless-stopped
     logging: *default-logging
     environment:
@@ -139,7 +139,7 @@ services:
           cpus: "${GRAFANA_CPU_LIMIT:-1.0}"
 
   alloy:
-    image: grafana/alloy:v1.15.0
+    image: grafana/alloy:v1.15.0@sha256:579582bce40049f2e27bd1e445000689c907a41f0495cb0d0c7f65609316ba7c
     restart: unless-stopped
     logging: *default-logging
     command: >
@@ -160,7 +160,7 @@ services:
           cpus: "${ALLOY_CPU_LIMIT:-0.5}"
 
   netdata:
-    image: netdata/netdata:v2.10.3
+    image: netdata/netdata:v2.10.3@sha256:bcc822ec685dd7ee488e9f99b957f479b66301be04f13f346df692ad7de94151
     hostname: ${DJANGO_BPP_HOSTNAME:-bpp}
     restart: unless-stopped
     logging: *default-logging

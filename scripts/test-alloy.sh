@@ -23,7 +23,7 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="$REPO_DIR/defaults/alloy/config.alloy"
 FIXTURE="$REPO_DIR/tests/fixtures/alloy-loglines.txt"
-OBRAZ="${ALLOY_TEST_IMAGE:-grafana/alloy:v1.15.0}"
+OBRAZ="${ALLOY_TEST_IMAGE:-grafana/alloy:v1.15.0@sha256:579582bce40049f2e27bd1e445000689c907a41f0495cb0d0c7f65609316ba7c}"
 PRZEBIEG="${ALLOY_TEST_SUFFIX:-$$}"
 KONTENER="bpp-alloy-test-$PRZEBIEG"
 TMP="$(mktemp -d)"

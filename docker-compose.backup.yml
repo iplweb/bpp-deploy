@@ -39,8 +39,8 @@ services:
   # ktory ma go RW.
   backup-runner:
     # BPP_ORCHESTRATOR_IMAGE: override obrazu orkiestratora (np. do testu pod
-    # innym tagiem docker:cli). Nieustawiony -> docker:28-cli.
-    image: ${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli}
+    # innym tagiem docker:cli). Nieustawiony -> default z suma ponizej.
+    image: ${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d}
     restart: unless-stopped
     # init: tini jako PID 1 zbiera zombie i przekazuje sygnaly.
     # `sleep infinity` jako PID 1 nie zbiera dzieci: kazdy `docker exec` cyklu
@@ -115,7 +115,7 @@ services:
   # zamienia wolny backup w brak backupu, a proces i tak dziala tylko w oknie
   # cyklu nocnego.
   rclone:
-    image: ${BPP_RCLONE_IMAGE:-rclone/rclone:1.71.0}
+    image: ${BPP_RCLONE_IMAGE:-rclone/rclone:1.71.0@sha256:fd635aecd9667ee3c3bf920d14118090d4f2a83a080c1fa77e0bafbd4587ca87}
     restart: unless-stopped
     logging: *default-logging
     env_file: ${BPP_CONFIGS_DIR}/.env

@@ -392,6 +392,30 @@ assert_contains "$(cat "$M/calls")" "docker tag iplweb/bpp_appserver:bpp-archiwu
 assert_contains "$(cat "$M/calls")" "docker tag iplweb/bpp_appserver:latest iplweb/bpp_appserver:202611.1407" "obraz BPP dostaje tez tag CalVer"
 assert_eq "$A_OLD" "$(awk -F'|' '$1 == "iplweb/bpp_appserver:latest" { print $2 }' "$M/images")" ":latest wskazuje obraz z archiwum"
 
+echo "=== 16. Obraz przypiety suma (repo:tag@sha256:...) ==="
+# `docker save repo:tag@sha256:...` gubi nazwe, a `docker tag` na taki ref jest
+# niedozwolony — zapis idzie pod tymczasowym tagiem, wczytanie nadaje repo:tag.
+reset_state; rm -rf "$BK"
+C="sha256:eeee000000000000000000000000000000000000000000000000000000000001"
+CREF="docker:28-cli@sha256:dc01"
+echo "$CREF|$C|500000|sha256:c1 |docker@sha256:dc01" >> "$M/images"
+echo "c6|backup-runner|$CREF|$C" >> "$M/containers"
+run_save
+assert_eq 0 "$SAVE_RC" "zapis: rc=0"
+SET="$BK/obrazy/$(newest)"
+CTMP="docker:bpp-archiwum-eeee00000000"
+assert_contains "$(cat "$SET/manifest.txt")" "obraz|$CREF|$CTMP|$C|" "manifest: ref z suma zapisany pod tymczasowym tagiem"
+if grep '^docker save' "$M/calls" | grep -q '@sha256'; then fail "docker save bez refow z suma"; else pass "docker save bez refow z suma"; fi
+if printf '%s' "$SAVE_OUT$SAVE_ERR" | grep -q "$CREF wskazuje juz inny obraz"; then fail "bez falszywego komunikatu o innym obrazie"; else pass "bez falszywego komunikatu o innym obrazie"; fi
+awk -F'|' -v r="$CREF" '$1 != r' "$M/images" > "$M/images.n"; mv "$M/images.n" "$M/images"
+echo "$CTMP|$C|500000|sha256:c1 |-" > "$M/load-add"
+: > "$M/calls"
+run_load "$SET"
+assert_eq 0 "$LOAD_RC" "load: rc=0"
+assert_contains "$(cat "$M/calls")" "docker tag $CTMP docker:28-cli" "load: obraz dostaje repo:tag bez sumy"
+if grep '^docker tag' "$M/calls" | grep -q '@sha256'; then fail "load: zadnego docker tag z suma"; else pass "load: zadnego docker tag z suma"; fi
+assert_contains "$LOAD_OUT" "przypiete suma" "load: ostrzezenie, ze compose pobierze obraz z rejestru"
+
 echo ""
 echo "========================================"
 if [ "$FAIL" -gt 0 ]; then

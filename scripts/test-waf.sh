@@ -545,7 +545,8 @@ printf "%s\n" "-----------------------------------------------------------------
 for para in "BLOK|kontrola: ten sam payload poza /grafana/|" \
             "PASS|/grafana/api/ds/query nie jest blokowane|grafana/api/ds/query" \
             "PASS|/umami/api/ nie jest blokowane|umami/api/reports" \
-            "BLOK|/umamix/ (granica wyjatku)|umamix/api/reports"; do
+            "BLOK|/umamix/ (granica wyjatku)|umamix/api/reports" \
+            "PASS|/grafana bez ukosnika: 301, nie Django|grafana"; do
     IFS='|' read -r oczek opis sciezka <<< "$para"
     LACZNIE=$((LACZNIE + 1))
     IFS='|' read -r faktyczny szczegol <<< "$(strzel_ds_query "$sciezka")"
@@ -1478,6 +1479,8 @@ PRZYPADKI_KROPKI=(
   "400|%5c..%5c (backslash)|/bpp/%5c..%5cszukaj/"
   "400|.. na koncu sciezki|/bpp/szukaj/.."
   "BLOK|kontrola: ten sam payload bez ..|/bpp/szukaj/?$XSS_Q"
+  "301|/grafana bez ukosnika nie idzie do Django|/grafana"
+  "301|/grafana bez ukosnika z ladunkiem: tez tylko 301|/grafana?$XSS_Q"
   "200|kontrola: a..b w segmencie|/bpp/rekord/a..b/"
   "200|kontrola: .. tylko w query stringu|/bpp/szukaj/?strona=.."
 )

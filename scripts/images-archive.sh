@@ -305,6 +305,9 @@ mkdir -p "$TMP"
 # wskazuje DZIALAJACY obraz. Gdy nie (po `make pull` bez recreate), obraz
 # dostaje tymczasowy tag <repo>:bpp-archiwum-<id12>, zdejmowany po zapisie;
 # `make images-load` przepina potem ref z compose na wlasciwy obraz.
+# Ref z suma (`repo:tag@sha256:...`) ZAWSZE idzie pod tymczasowym tagiem:
+# `docker save` zapisuje go bez nazwy (RepoTags: null, zmierzone na Dockerze
+# 27.5 / overlay2) i po `docker load` nie dalo by sie go odnalezc.
 repo_of() {
     local r="${1%%@*}" ostatni
     ostatni="${r##*/}"
@@ -350,12 +353,15 @@ while IFS='|' read -r ref id uslugi; do
     [ -n "$ref" ] || continue
     save_ref="$ref"
     teraz="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
-    if [ "$teraz" != "$id" ]; then
+    z_suma=0
+    case "$ref" in *@*) z_suma=1 ;; esac
+    if [ "$teraz" != "$id" ] || [ "$z_suma" = 1 ]; then
         idk="${id#sha256:}"
         save_ref="$(repo_of "$ref"):bpp-archiwum-$(printf '%s' "$idk" | cut -c1-12)"
         docker tag "$id" "$save_ref" || die "nie moge oznaczyc $id jako $save_ref"
         TEMP_TAGS="$TEMP_TAGS $save_ref"
-        log "$ref wskazuje juz inny obraz niz dzialajacy - zapisuje $id jako $save_ref"
+        [ "$teraz" = "$id" ] \
+            || log "$ref wskazuje juz inny obraz niz dzialajacy - zapisuje $id jako $save_ref"
     fi
     repo="$(repo_of "$ref")"
     dig="$(docker image inspect --format '{{range .RepoDigests}}{{.}} {{end}}' "$id" \

@@ -407,7 +407,10 @@ sumę sha256 archiwum z manifestem (uszkodzone pobranie nie trafia do Dockera),
 po ID albo, gdy nowy host ma inny magazyn obrazów (klasyczny `overlay2` kontra
 containerd liczą ID inaczej), po odcisku warstw. Na końcu przypina nazwy z
 compose (np. `iplweb/bpp_appserver:latest`) do wczytanych obrazów i dodaje tag
-wersji CalVer obrazom BPP. Po tym **`make up`** (nie `make run` — ten zaczyna od
+wersji CalVer obrazom BPP. Obrazy innych firm są w compose przypięte sumą
+(`tag@sha256:…`), której `docker load` nie odtwarza na każdej wersji Dockera — skrypt wypisuje je na
+końcu; `make up` pobierze je z rejestru, a gdy rejestr nie działa, usuń
+`@sha256:…` z ich linii `image:`. Po tym **`make up`** (nie `make run` — ten zaczyna od
 `docker pull`) startuje wszystko z lokalnych obrazów.
 
 Repozytorium bez GitHuba:

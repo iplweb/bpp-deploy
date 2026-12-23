@@ -165,7 +165,7 @@ export BPP_CONFIGS_DIR
 # `docker system prune -af` z konca `make up` - `alpine` znikal po kazdym
 # deployu i backup/restore sciagaly go od nowa z Docker Huba. Default musi
 # byc zgodny z docker-compose.backup.yml (pilnuje test_helper_image).
-BPP_HELPER_IMAGE := $(if $(strip $(BPP_ORCHESTRATOR_IMAGE)),$(strip $(BPP_ORCHESTRATOR_IMAGE)),docker:28-cli)
+BPP_HELPER_IMAGE := $(if $(strip $(BPP_ORCHESTRATOR_IMAGE)),$(strip $(BPP_ORCHESTRATOR_IMAGE)),docker:28-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d)
 export BPP_HELPER_IMAGE
 
 .DEFAULT_GOAL := help

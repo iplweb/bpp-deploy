@@ -43,7 +43,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # Obraz dla jednorazowych `docker run --rm`: ten sam co backup-runner, wiec
 # `docker system prune -af` go nie kasuje (patrz BPP_HELPER_IMAGE w Makefile).
-HELPER_IMAGE="${BPP_HELPER_IMAGE:-${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli}}"
+HELPER_IMAGE="${BPP_HELPER_IMAGE:-${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d}}"
 REPO_ENV="$REPO_DIR/.env"
 
 # ---- Parsowanie argumentow ----------------------------------------------

@@ -775,7 +775,7 @@ else
     # Default DOKLADNIE taki jak pin w docker-compose.backup.yml
     # (${BPP_ORCHESTRATOR_IMAGE:-docker:28-cli}) - z golym `docker:cli`
     # testowalismy domyslnie inny obraz, niz jedzie na produkcje.
-    ASH_IMAGE="${BPP_ASH_TEST_IMAGE:-docker:28-cli}"
+    ASH_IMAGE="${BPP_ASH_TEST_IMAGE:-docker:28-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d}"
     ash_bin="$TEST_ROOT/ash-bin"
     mkdir -p "$ash_bin"
     # Atrapy: skrypty maja dojsc do konca bez prawdziwej bazy i bez sieci.
