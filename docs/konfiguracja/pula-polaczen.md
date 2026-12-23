@@ -118,7 +118,8 @@ db-budget` przy wartości podaje jej źródło:
 | Opis w `make db-budget` | Znaczenie |
 |---|---|
 | `odczytane z bazy: SHOW max_connections` | baza odpowiedziała |
-| `… — baza nie odpowiedziala` | pierwszy start, zatrzymana baza, złe hasło: wartość wyliczona z RAM-u bazy (tabela niżej) |
+| `… — baza nie odpowiedziala` | pierwszy start, zatrzymana baza, złe hasło: wartość z ustawień albo RAM-u bazy (tabela niżej) |
+| `domyslne PostgreSQL: …` | baza w Dockerze ma ustawienia `POSTGRESQL_CONF_*`, ale bez `max_connections`, albo `.env` kasuje je pustą wartością (`POSTGRESQL_CONF_max_connections=`): PostgreSQL użyje wtedy swojego domyślnego 100, a nie wyliczenia z RAM-u |
 | `… dzialajaca baza ma jeszcze N, zmiana wejdzie przy make up` | baza w Dockerze: zmieniono jej RAM lub strojenie, a kontener działa jeszcze ze starym; budżet liczy się już z nowej wartości, bo ten sam `make up` go odtworzy |
 
 Pytanie ma limit czasu (najwyżej kilkanaście sekund) i nigdy nie zatrzymuje `make up`.
@@ -129,7 +130,7 @@ Skąd RAM bazy, gdy baza nie odpowiada:
 
 | Tryb bazy | Źródło |
 |---|---|
-| w Dockerze | `DBSERVER_MEM_LIMIT` × `POSTGRESQL_RAM_PERCENT` (0,95) — tak samo jak autotune; gdy jest `POSTGRESQL_CONF_max_connections` (w `.env` albo w `postgresql/autotune.env` z [`make db-autotune`](postgresql.md#db-autotune); `.env` wygrywa), budżet bierze `max_connections` wprost stamtąd |
+| w Dockerze | `DBSERVER_MEM_LIMIT` × `POSTGRESQL_RAM_PERCENT` (0,95) — tak samo jak autotune; gdy jest `POSTGRESQL_CONF_max_connections` (w `.env` albo w `postgresql/autotune.env` z [`make db-autotune`](postgresql.md#db-autotune); `.env` wygrywa), budżet bierze `max_connections` wprost stamtąd, a gdy są tylko inne `POSTGRESQL_CONF_*` — domyślne 100 PostgreSQL (tak samo wystartuje baza) |
 | zewnętrzna | **`BPP_DB_RAM`** w `.env` (np. `BPP_DB_RAM=16G`), opcjonalne. Bez niej budżet liczy się wtedy tylko z puli appservera |
 
 Zasady:

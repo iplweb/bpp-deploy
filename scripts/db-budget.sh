@@ -16,8 +16,10 @@
 #
 #   max_connections = odpowiedz bazy (SHOW max_connections); gdy baza milczy
 #                     (pierwszy start, awaria): autotune(RAM bazy)
-#                     (dbserver/autotune.sh; albo POSTGRESQL_CONF_max_connections:
-#                     .env, postgresql/autotune.env)
+#                     (dbserver/autotune.sh); baza w Dockerze z ustawieniami
+#                     POSTGRESQL_CONF_* (.env, postgresql/autotune.env): to, co
+#                     z nich zlozy dbserver/conf-z-env.sh, a bez max_connections
+#                     wsrod nich — domyslne PostgreSQL (100)
 #   rezerwa         = max(40, 20 + 3/4 x rdzenie)   (Celery, denorm, beat,
 #                     authserver, monitoring, superuser — lacza sie bez puli)
 #   dla appservera  = max(10, max_connections - rezerwa)
@@ -71,6 +73,7 @@ TRYB="pokaz"
 [ "${1:-}" = "--zapisz" ] && TRYB="zapisz"
 
 DOMYSLNY_NGINX_CONN=60    # defaults/webserver/25-render-bpp-limits.sh
+DOMYSLNE_MAXC=100         # initdb wpisuje tyle do postgresql.conf (zmierzone: PG 16, 18)
 
 koniec_bledem() {
     if [ "$TRYB" = "zapisz" ]; then
@@ -134,6 +137,27 @@ maxc_z_ram() {
         sh "$AUTOTUNE" 2>/dev/null | sed -n 's/^max_connections = //p'
 }
 
+# Ustawienia, z ktorymi wystartuje baza w Dockerze: ten sam conf-z-env.sh co
+# w kontenerze (pusta wartosc w .env kasuje parametr z autotune.env). Kod != 0 =
+# zadne zrodlo nic nie ustawia i kontener liczy autotune z RAM-u.
+# Wartosci z .env jak w env_file Compose: bez cudzyslowow i komentarza " #...".
+# Nazwy z kropka pomijamy, bo gubi je takze `sh` (dash) w kontenerze.
+conf_bazy() {
+    local l v zm=()
+    while IFS= read -r l; do
+        v="${l#*=}"
+        v="${v#"${v%%[![:space:]]*}"}"
+        case "$v" in
+            \"*) v="${v#?}"; v="${v%%\"*}" ;;
+            \'*) v="${v#?}"; v="${v%%\'*}" ;;
+            *)   v="$(sed 's/^#.*//; s/[[:space:]][[:space:]]*#.*//; s/[[:space:]]*$//' <<<"$v")" ;;
+        esac
+        zm+=("${l%%=*}=$v")
+    done < <(tr -d '\r' < "$ENV_FILE" | grep -E '^POSTGRESQL_CONF_[A-Za-z0-9_]+=')
+    env -i PATH="$PATH" CONF_PLIK="$BPP_CONFIGS_DIR/postgresql/autotune.env" \
+        ${zm[@]+"${zm[@]}"} sh "$REPO_DIR/dbserver/conf-z-env.sh" 2>/dev/null
+}
+
 # --- RAM bazy ------------------------------------------------------------------
 EXTERNAL=0
 [ "$(get BPP_DATABASE_COMPOSE "$REPO_ENV")" = "docker-compose.database.external.yml" ] && EXTERNAL=1
@@ -168,21 +192,32 @@ fi
 MAXC=""
 MAXC_ZRODLO="wyliczone z RAM-u bazy"
 [ -n "$RAM_MB" ] && [ "$RAM_MB" -gt 0 ] && MAXC="$(maxc_z_ram "$RAM_MB")"
-# Baza w Dockerze strojona z hosta (make db-autotune -> postgresql/autotune.env)
-# albo recznie (.env): kontener dostaje max_connections wprost stamtad.
-if [ "$EXTERNAL" -eq 0 ]; then
-    _jawne="$(liczba "$(get POSTGRESQL_CONF_max_connections)")"   # .env wygrywa
-    [ -n "$_jawne" ] || _jawne="$(liczba "$(get POSTGRESQL_CONF_max_connections "$BPP_CONFIGS_DIR/postgresql/autotune.env")")"
-    if [ -n "$_jawne" ] && [ "$_jawne" -gt 0 ]; then
-        MAXC="$_jawne"
-        MAXC_ZRODLO="z POSTGRESQL_CONF_max_connections"
+# Baza w Dockerze z ustawieniami POSTGRESQL_CONF_* (make db-autotune, .env):
+# kontener nie liczy autotune'a, wiec bez max_connections wsrod nich zostaje
+# wartosc domyslna PostgreSQL, a nie ta z RAM-u.
+if [ "$EXTERNAL" -eq 0 ] && _conf="$(conf_bazy)"; then
+    if ! grep -q '^max_connections = ' <<<"$_conf"; then
+        MAXC=$DOMYSLNE_MAXC
+        if grep -q '^POSTGRESQL_CONF_max_connections=' "$ENV_FILE"; then
+            MAXC_ZRODLO="domyslne PostgreSQL: puste POSTGRESQL_CONF_max_connections w .env"
+        else
+            MAXC_ZRODLO="domyslne PostgreSQL: sa POSTGRESQL_CONF_*, ale bez max_connections"
+        fi
+    else
+        _jawne="$(sed -n 's/^max_connections = //p' <<<"$_conf" | tr -d "'")"
+        _jawne="$(liczba "$_jawne")"
+        if [ -n "$_jawne" ] && [ "$_jawne" -gt 0 ]; then
+            MAXC="$_jawne"
+            MAXC_ZRODLO="z POSTGRESQL_CONF_max_connections"
+        fi
     fi
 fi
 
 # --- max_connections wprost z bazy ---------------------------------------------
 # Wypisuje dwie linie: "baza=<SHOW max_connections>" i "start=<wartosc, z ktora
-# wystartowal dbserver>" (tylko baza w Dockerze strojona autotune'em). Haslo
-# zostaje w kontenerze: nie ma go ani w argv na hoscie, ani na wyjsciu.
+# wystartowal dbserver>" (tylko baza w Dockerze; "domyslne" = konfiguracja startowa
+# nie ustawia max_connections). Haslo zostaje w kontenerze: nie ma go ani w argv
+# na hoscie, ani na wyjsciu.
 # </dev/null: `make up` moze miec na stdin odpowiedzi operatora.
 zapytaj_baze() {
     command -v docker >/dev/null 2>&1 || return 1
@@ -197,13 +232,16 @@ zapytaj_baze() {
                  -c "SHOW max_connections")" || exit 1
         echo "baza=$v"
         [ -r /postgresql_optimized.conf ] || exit 0
-        sed -n "s/^max_connections *= *[^0-9]*\([0-9][0-9]*\).*/start=\1/p" \
-            /postgresql_optimized.conf | tail -1
+        s="$(sed -n "s/^max_connections *= *[^0-9]*\([0-9][0-9]*\).*/\1/p" \
+            /postgresql_optimized.conf | tail -1)"
+        echo "start=${s:-domyslne}"
     ' </dev/null 2>/dev/null)
 }
 _odp="$(zapytaj_baze | tr -d '\r' || true)"
 MAXC_BAZY="$(liczba "$(sed -n 's/^baza=//p' <<<"$_odp")")"
-MAXC_STARTU="$(liczba "$(sed -n 's/^start=//p' <<<"$_odp")")"
+MAXC_STARTU="$(sed -n 's/^start=//p' <<<"$_odp")"
+[ "$MAXC_STARTU" != "domyslne" ] || MAXC_STARTU=$DOMYSLNE_MAXC
+MAXC_STARTU="$(liczba "$MAXC_STARTU")"
 if [ -z "$MAXC_BAZY" ] || [ "$MAXC_BAZY" -eq 0 ]; then
     MAXC_ZRODLO="$MAXC_ZRODLO — baza nie odpowiedziala"
 elif [ "$EXTERNAL" -eq 0 ] && [ -n "$MAXC" ] \
