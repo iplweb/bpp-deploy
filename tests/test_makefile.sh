@@ -3124,6 +3124,9 @@ test_configure_registry() {
     _diag_ma "rejestr: LETSENCRYPT_EMAIL = niezapisany jeszcze ADMIN_EMAIL" '^DJANGO_BPP_LETSENCRYPT_EMAIL=x@y.pl$' "$env"
     _diag_ma "rejestr: --init dopisuje PYTAJ=nie z domyslna" '^DJANGO_BPP_SSL_MODE=manual$' "$env"
     _diag_ma "rejestr: --init: swieza instalacja dostaje DJANGO_BPP_BACKUP_ENABLED=1" '^DJANGO_BPP_BACKUP_ENABLED=1$' "$env"
+    # AI wysyla pytania do zewnetrznego dostawcy: wlaczenie to decyzja operatora.
+    _diag_ma "rejestr: --init: wyszukiwanie AI domyslnie wylaczone" '^BPP_AI_SEARCH_ENABLED=0$' "$env"
+    _diag_ma "rejestr: --init: bez klucza AI" '^BPP_AI_API_KEY=$' "$env"
     # Wartosc wpisana przed przejsciem na 1/0 (`nie`) nadal przechodzi config-check.
     sed -i.bak 's/^DJANGO_BPP_BACKUP_ENABLED=.*/DJANGO_BPP_BACKUP_ENABLED=nie/' "$cfg/.env"
     printf 'EMAIL_URL=smtp+tls://smtp.example.pl:587\n' >> "$cfg/.env"  # brak EMAIL_URL to osobny blad (test_config_check_email_url)

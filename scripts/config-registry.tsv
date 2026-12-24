@@ -41,3 +41,7 @@ DJANGO_BPP_FRESHDESK_WIDGET_ID_ANON	Freshdesk	id		tak	tak	ID widgetu Freshdesk d
 DJANGO_BPP_FRESHDESK_WIDGET_JWT_SECRET	Freshdesk	sekret		tak	tak	Sekret JWT widgetu (Freshdesk: Admin > Account > Security > Widget settings; pusta = bez JWT)
 DJANGO_BPP_UMAMI_ENABLED	Statystyki odwiedzin	flaga	1	nie	nie	Wlasny licznik odwiedzin Umami, bez ciasteczek (0 = wylaczony; zmiana po make up)
 DJANGO_BPP_UMAMI_RETENCJA_MIESIECY	Statystyki odwiedzin	liczba	24	nie	nie	Po ilu miesiacach kasowac statystyki odwiedzin (0 = nigdy)
+BPP_AI_SEARCH_ENABLED	Wyszukiwanie AI	flaga	0	nie	nie	Wyszukiwanie wlasnymi slowami, tylko dla osob wprowadzajacych dane (1 = wlaczone, wymaga klucza; pytania trafiaja do dostawcy modelu)
+BPP_AI_API_KEY	Wyszukiwanie AI	sekret		nie	tak	Klucz API dostawcy modelu, domyslnie Mistral (serwery w UE); pusta = brak klucza na serwerze
+BPP_AI_DAILY_BUDGET_PLN	Wyszukiwanie AI	liczba	10	nie	nie	Dzienny limit wydatkow na AI w zlotych; po przekroczeniu BPP przestaje pytac model do konca dnia
+BPP_AI_MONTHLY_BUDGET_PLN	Wyszukiwanie AI	liczba	40	nie	nie	Miesieczny limit wydatkow na AI w zlotych; ustaw nizej niz limit u dostawcy
