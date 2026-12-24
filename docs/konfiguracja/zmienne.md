@@ -182,6 +182,15 @@ Wymuszenie zmiany hasła po podejrzeniu wycieku robi się w BPP poleceniem
 | `DJANGO_BPP_UMAMI_ENABLED` | flaga 1/0 | `1` | nie | nie | Wlasny licznik odwiedzin Umami, bez ciasteczek (0 = wylaczony; zmiana po make up) |
 | `DJANGO_BPP_UMAMI_RETENCJA_MIESIECY` | liczba | `24` | nie | nie | Po ilu miesiacach kasowac statystyki odwiedzin (0 = nigdy) |
 
+### Wyszukiwanie AI
+
+| Zmienna | Typ | Domyślnie | Pytanie przy instalacji / `make up` | Może być pusta | Opis |
+|---|---|---|---|---|---|
+| `BPP_AI_SEARCH_ENABLED` | flaga 1/0 | `0` | nie | nie | Wyszukiwanie wlasnymi slowami, tylko dla osob wprowadzajacych dane (1 = wlaczone, wymaga klucza; pytania trafiaja do dostawcy modelu) |
+| `BPP_AI_API_KEY` | sekret | *(pusta)* | nie | tak | Klucz API dostawcy modelu, domyslnie Mistral (serwery w UE); pusta = brak klucza na serwerze |
+| `BPP_AI_DAILY_BUDGET_PLN` | liczba | `10` | nie | nie | Dzienny limit wydatkow na AI w zlotych; po przekroczeniu BPP przestaje pytac model do konca dnia |
+| `BPP_AI_MONTHLY_BUDGET_PLN` | liczba | `40` | nie | nie | Miesieczny limit wydatkow na AI w zlotych; ustaw nizej niz limit u dostawcy |
+
 <!-- rejestr:end -->
 
 Zmienne strojenia (poza rejestrem, opisane przy swojej funkcji): limity nginksa
@@ -194,6 +203,21 @@ i [IP klienta za proxy](../architektura/rate-limiting.md#real-ip)); podsieć pan
 Szczegóły poszczególnych funkcji: [SSL](ssl.md),
 [backup i rclone](../eksploatacja/backup-i-rclone.md),
 [widget Freshdesk](architektura.md#widget-wsparcia-freshdesk-django_bpp_freshdesk_widget_).
+
+## Wyszukiwanie AI { #wyszukiwanie-ai }
+
+Szukanie publikacji „własnymi słowami”. BPP zamienia pytanie osoby z prawem
+wprowadzania danych na zapytanie do bazy za pomocą zewnętrznego modelu językowego.
+Wymaga wersji BPP, która ma tę funkcję; starsza ignoruje zmienne `BPP_AI_*`.
+
+1. Załóż klucz API u dostawcy (domyślnie [Mistral](https://admin.mistral.ai/), serwery w UE).
+   Osobny klucz dla każdej instalacji pozwala śledzić jej zużycie. Ustaw też limit wydatków
+   po stronie dostawcy.
+2. `make configure` → *Wyszukiwanie AI*: wpisz klucz, limity i włącz funkcję (`1`).
+3. `make up`: kontenery dostają nowe wartości dopiero po odtworzeniu.
+
+Domyślnie funkcja jest wyłączona, a sam klucz jej nie włącza. Uczelnia może ją też wyłączyć
+albo podać własny klucz w BPP: *Uczelnia* → zakładka *AI*.
 
 ## Dla deweloperów: dodanie zmiennej
 
