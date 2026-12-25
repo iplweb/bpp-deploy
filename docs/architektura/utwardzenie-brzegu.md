@@ -248,6 +248,36 @@ make test-waf
 48 przypadków, w tym wszystkie reguły z tej strony i asercja, że `Server` nie
 niesie numeru wersji. Szczegóły stanowiska: [WAF → `make test-waf`](waf.md#sprawdzenie-czy-waf-dziala-make-test-waf).
 
+## Brama: wspólne hasło na serwer testowy { #brama }
+
+Serwer testowy bywa dostępny z internetu, a ma kopię danych produkcyjnych i wersje
+przed wydaniem. `BPP_BRAMA_HASLO` w `.env` zasłania **cały** serwis (strony, API,
+`/static/`, `/media/`, panele) stroną „Serwer testowy” z pytaniem o jedno, wspólne
+hasło. Domyślnie zmienna jest pusta i bramy nie ma.
+
+1. Wpisz do `$BPP_CONFIGS_DIR/.env`: `BPP_BRAMA_HASLO=` i hasło z samych liter i cyfr.
+2. `docker compose up -d --no-deps webserver` (albo zwykłe `make up`).
+
+Przeglądarka pamięta hasło 180 dni. Zmiana hasła i odtworzenie webservera wymuszają
+wpisanie nowego. Wyłączenie: usuń zmienną i powtórz krok 2.
+
+Brama nie zastępuje logowania do BPP: za nią konta i uprawnienia działają jak zawsze.
+Hasło znają wszyscy testujący, więc nie może to być hasło do niczego innego.
+
+**Skrypty, `curl`, klienci API** też muszą przejść bramę — ciasteczkiem ze skrótem
+SHA-256 hasła:
+
+```bash
+curl -b "bpp_brama=$(printf '%s' "$HASLO" | sha256sum | cut -d' ' -f1)" https://test.example.org/
+```
+
+Bez niego każdy adres poza `/healthz` odpowiada **403**, więc zewnętrzny monitoring
+serwera testowego powinien pytać o `/healthz`. Odnawianie certyfikatów Let's Encrypt
+działa bez zmian (idzie po HTTP, poza bramą).
+
+Ciasteczko zamiast HTTP Basic, bo Basic zajmuje nagłówek `Authorization`, którego
+używa API BPP.
+
 ## Pomiar: co naprawdę puka do Waszego serwisu
 
 Listy z tej strony aktualizuje się **pomiarem, nie zgadywaniem**. Źródłem prawdy

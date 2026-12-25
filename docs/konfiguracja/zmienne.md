@@ -198,7 +198,8 @@ Zmienne strojenia (poza rejestrem, opisane przy swojej funkcji): limity nginksa
 [rozmiar ciała żądania](../architektura/rate-limiting.md#rozmiar-ciala-zadania)
 i [IP klienta za proxy](../architektura/rate-limiting.md#real-ip)); podsieć paneli
 `BPP_SIEC_PANELE` i hasło Redisa `DJANGO_BPP_REDIS_PASSWORD` —
-[Sieci Dockera](../architektura/sieci.md).
+[Sieci Dockera](../architektura/sieci.md); wspólne hasło na serwer testowy
+`BPP_BRAMA_HASLO` — [Brama](../architektura/utwardzenie-brzegu.md#brama).
 
 Szczegóły poszczególnych funkcji: [SSL](ssl.md),
 [backup i rclone](../eksploatacja/backup-i-rclone.md),

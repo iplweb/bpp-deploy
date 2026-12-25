@@ -60,6 +60,12 @@
 # 05-bpp-real-ip.conf z set_real_ip_from + X-Forwarded-For. Limity per IP
 # i logi licza wtedy prawdziwego klienta. NIE wpisuj tu podsieci Dockera
 # "na wszelki wypadek" — kazdy kontener w niej moglby podac dowolny adres.
+#
+# BRAMA (opcjonalnie): BPP_BRAMA_HASLO — wspolne haslo na CALY serwis, dla
+# serwerow testowych. Puste = bramy nie ma. Bez ciasteczka bpp_brama=<SHA-256
+# hasla> kazdy adres oddaje strone z pytaniem o haslo (brama.html, 403).
+# Ciasteczko, a nie HTTP Basic: Basic zajmuje naglowek Authorization, ktorego
+# uzywa API BPP. Opis: docs/architektura/utwardzenie-brzegu.md#brama
 # ============================================================================
 
 set -eu
@@ -241,6 +247,62 @@ else
     # Plik z poprzedniego startu (kontener zrestartowany po wyczyszczeniu
     # zmiennej) nie moze dalej ufac naglowkowi.
     rm -f "$REAL_IP_CONF"
+fi
+
+# --- brama: wspolne haslo na serwer testowy ----------------------------------
+BRAMA_CONF="$OUT_DIR/05-bpp-brama.conf"
+BRAMA_INC="$OUT_DIR/bpp-brama.inc"
+# Brzegi obcinamy tak samo jak brama.html (trim), w tym \r z .env z Windows.
+BRAMA_HASLO=$(printf '%s' "${BPP_BRAMA_HASLO:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+if [ -n "$BRAMA_HASLO" ]; then
+    BRAMA_SKROT=$(printf '%s' "$BRAMA_HASLO" | sha256sum | cut -d' ' -f1)
+    # `volatile`: po `rewrite` i `error_page` zmienia sie $uri, a zwykla mapa
+    # pamietalaby wynik dla pierwszego adresu (petla zamiast strony z haslem).
+    # Wyjatki po $uri (znormalizowanym — tym samym, po ktorym nginx wybiera
+    # location), osobno od ciasteczka: sklejone w jeden napis daloby sie
+    # oszukac trescia ciasteczka.
+    # shellcheck disable=SC2016  # $uri itd. to zmienne NGINKSA, nie sh
+    {
+        echo "# Wygenerowane przez $ME — NIE EDYTOWAC, zmieniaj BPP_BRAMA_HASLO w .env."
+        echo 'map $uri $bpp_brama_wyjatek {'
+        echo '    volatile;'
+        echo '    default               0;'
+        echo '    /healthz              1;'
+        echo '    /__brama/             1;'
+        echo '    /__brama/brama.html   1;'
+        echo '}'
+        echo 'map $cookie_bpp_brama $bpp_brama_haslo_ok {'
+        echo '    default 0;'
+        # regex, nie zwykly klucz: 64 znaki nie mieszcza sie w domyslnym
+        # map_hash_bucket_size (64) i nginx nie wstaje ([emerg]).
+        echo "    ~^$BRAMA_SKROT\$ 1;"
+        echo '}'
+        echo 'map $bpp_brama_wyjatek$bpp_brama_haslo_ok $bpp_brama_zamknieta {'
+        echo '    volatile;'
+        echo '    default "";'
+        echo '    00      1;'
+        echo '}'
+    } > "$BRAMA_CONF"
+    # shellcheck disable=SC2016  # jw.
+    {
+        echo "# Wygenerowane przez $ME — NIE EDYTOWAC, zmieniaj BPP_BRAMA_HASLO w .env."
+        echo 'if ($bpp_brama_zamknieta) { rewrite ^ /__brama/ last; }'
+        echo 'location = /__brama/ {'
+        echo '    error_page 403 /__brama/brama.html;'
+        echo '    return 403;'
+        echo '}'
+        echo 'location = /__brama/brama.html {'
+        echo '    internal;'
+        echo '    alias /usr/share/nginx/html/brama.html;'
+        echo '    include /etc/nginx/conf.d/security-headers.conf;'
+        echo '    add_header Cache-Control "no-store" always;'
+        echo '    add_header X-Robots-Tag "noindex, nofollow" always;'
+        echo '}'
+    } > "$BRAMA_INC"
+    log "brama: serwis za wspolnym haslem (BPP_BRAMA_HASLO)"
+else
+    rm -f "$BRAMA_CONF"
+    echo "# BPP_BRAMA_HASLO puste — brama wylaczona" > "$BRAMA_INC"
 fi
 
 if [ "$RATE" -gt 0 ]; then

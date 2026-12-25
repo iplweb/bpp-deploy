@@ -154,6 +154,8 @@ services:
       BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB:
       ZGLOS_MAX_LACZNY_ROZMIAR_MB:
       BPP_NGINX_REAL_IP_FROM:
+      # wspolne haslo na serwer testowy (puste = brama wylaczona)
+      BPP_BRAMA_HASLO:
       # Zmienne obrazu CRS, ktore operator mogl ustawic w .env (do tej pory
       # trafialy przez env_file). Domyslne PRZEPISANE z obrazu przypietego
       # wyzej (`docker image inspect`) — zgodnosc z obrazem sprawdza
@@ -345,6 +347,7 @@ services:
       # Rotacja access logu czytanego przez netdata web_log (Ofelia job-exec).
       - ./scripts/nginx-access-log-rotate.sh:/usr/local/bin/nginx-access-log-rotate.sh:ro
       - ./defaults/webserver/maintenance.html:/usr/share/nginx/html/maintenance.html:ro
+      - ./defaults/webserver/brama.html:/usr/share/nginx/html/brama.html:ro
       # Access log dla kolektora netdata web_log. Osobny katalog (NIE
       # /var/log/nginx) zeby nie przeslonic symlinkow access.log->stdout /
       # error.log->stderr z obrazu nginx. Wspoldzielony RO z kontenerem netdata.
