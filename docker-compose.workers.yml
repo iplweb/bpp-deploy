@@ -34,7 +34,10 @@ services:
       # Recykling procesu-dziecka po przekroczeniu progu RSS (KB) - oddaje pamiec
       # do OS, tnie narost dlugo zyjacego Pythona. Czytane przez celery_tasks.py
       # (app.conf) na obrazie z czerwca 2026+. Nadpisywalne w .env.
-      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-300000}"
+      # Prog MUSI byc wyraznie powyzej RSS swiezego dziecka (12.2026: ~320 MB).
+      # Przy 300000 kazde dziecko wychodzilo po JEDNYM zadaniu, a kolejka
+      # czekala na start nastepnego (mail z kolejki szedl nawet minute).
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-450000}"
       # Opcjonalnie: jawny procent rdzeni (domyslnie 75% w obrazie) lub recykling
       # po N zadaniach - odkomentuj/ustaw w .env w razie potrzeby:
       # CELERY_WORKER_CONCURRENCY_PERCENT / CELERY_WORKER_MAX_TASKS_PER_CHILD.
