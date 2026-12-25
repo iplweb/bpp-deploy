@@ -143,6 +143,9 @@ bazy, aplikacji i workera zmniejszy się o 4 GB. Po włączeniu profilu uruchom
 `make configure-resources` ponownie. Szczegóły:
 [architektura](architektura.md#odczyt-danych-z-pdf-opcjonalny-sidecar-grobid).
 
+Opcjonalny `mailpit` (profil `mailpit`, [serwery testowe](../eksploatacja/mailpit.md)):
+`MAILPIT_MEM_LIMIT=128m`, `MAILPIT_CPU_LIMIT=0.5`.
+
 ## Bez limitu
 
 Cztery usługi celowo nie mają limitu RAM:

@@ -91,6 +91,8 @@ Ustawienia poczty (także osobny nadawca i serwer dla każdej uczelni w instalac
 wielouczelnianej, `EMAIL_URL_<SKRÓT>`) opisuje dokumentacja BPP:
 [Poczta wychodząca](https://iplweb.github.io/bpp/administrator/zaawansowane/#poczta-wychodzaca).
 
+Serwer testowy, który nie ma wysyłać maili do ludzi: [Mailpit](../eksploatacja/mailpit.md).
+
 ### Ostrzeżenie: poczta bez szyfrowania {#email-bez-tls}
 
 `EMAIL_URL=smtp://…` (bez `+tls` / `+ssl`) wysyła login i hasło SMTP oraz treść

@@ -92,7 +92,7 @@ ukrytych nie przejdzie jako zielona.
 ## Co NIE jest limitowane (celowo)
 
 `/static/`, `/media/`, `/healthz`, `/metrics` oraz panele za auth superusera
-(`/grafana/`, `/dozzle/`, `/flower/`, `/netdata/`, `/umami/`) mają własne locationy **bez**
+(`/grafana/`, `/dozzle/`, `/flower/`, `/netdata/`, `/umami/`, `/mailpit/`) mają własne locationy **bez**
 `limit_req`:
 
 - statyki/media serwuje sam nginx przez `sendfile` — tani ruch, nie ma po co go dławić;

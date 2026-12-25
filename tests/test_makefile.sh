@@ -840,7 +840,7 @@ test_compose_network_segmentation() {
     cfg=$(mktemp -d)
     printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\n' "$cfg" > "$cfg/.env"
     f="$cfg/config.yml"
-    if ! (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES=grobid,html2docx,statystyki \
+    if ! (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES=grobid,html2docx,statystyki,mailpit \
             docker compose -p bpp-compose-test config >"$f" 2>"$cfg/stderr.txt"); then
         fail "compose config nie wyrenderowal sie ($(tail -1 "$cfg/stderr.txt"))"
         rm_rf_root "$cfg"; return
@@ -853,7 +853,7 @@ test_compose_network_segmentation() {
                 "workerserver=dane default sidecary" "authserver=dane default statystyki" \
                 "celerybeat=dane default" "denorm-queue=dane default" \
                 "flower=dane panele" "grafana=dane panele" "netdata=dane panele" \
-                "dozzle=panele" "loki=panele" "alloy=panele"; do
+                "dozzle=panele" "mailpit=default" "loki=panele" "alloy=panele"; do
         svc="${para%%=*}"; oczek="${para#*=}"
         jest="$(_svc_sieci "$svc" "$f")"
         if [ "$jest" = "$oczek" ]; then
@@ -2892,7 +2892,46 @@ test_config_check_email_url() {
     fi
     _diag_ma "email: ostrzezenie o poczcie bez szyfrowania" 'BEZ szyfrowania' "$out"
     _diag_nie_ma "email: haslo SMTP nie wycieka w ostrzezeniu" 'tajne' "$out"
+
+    sed -i.bak 's|^EMAIL_URL=.*|EMAIL_URL=smtp://mailpit:1025|' "$cfg/.env"
+    out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)" \
+        && pass "email: Mailpit nie blokuje" || fail "email: Mailpit potraktowany jak blad"
+    _diag_ma "email: Mailpit — maile nie docieraja" 'NIE docieraja' "$out"
     rm -rf "$cfg"
+}
+
+# Mailpit: serwer testowy nie moze wyslac maila do nikogo spoza listy wyjatkow.
+# Mailpit z pustym MP_SMTP_RELAY_ALLOWED_RECIPIENTS wypuszcza reczne "Release"
+# do KAZDEGO, wiec bez wyjatkow nie moze znac zadnego serwera SMTP.
+test_mailpit() {
+    yellow "=== Test: Mailpit — profil, wyjatki, brak drogi na zewnatrz ==="
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+        skip_or_fail "docker niedostepny — pomijam render compose config"
+        return
+    fi
+    local cfg svc wzor
+    cfg="$(mktemp -d)"
+    _mailpit_render() {
+        (cd "$REPO_DIR" && BPP_CONFIGS_DIR="$cfg" COMPOSE_PROFILES="$1" \
+            docker compose -p bpp-compose-test config 2>/dev/null) > "$cfg/out.yml"
+        svc_block mailpit "$cfg/out.yml" || true
+    }
+    printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nBPP_MAILPIT_SMTP_HOST=smtp.example.pl\n' "$cfg" > "$cfg/.env"
+    svc="$(_mailpit_render grobid)"
+    [ -z "$svc" ] && pass "mailpit: bez profilu nie istnieje" || fail "mailpit: startuje bez profilu"
+
+    svc="$(_mailpit_render mailpit)"
+    assert_svc_contains "mailpit: bez wyjatkow nie zna serwera SMTP" 'MP_SMTP_RELAY_HOST: ""' "$svc"
+    assert_svc_contains "mailpit: panel pod /mailpit/" 'MP_WEBROOT: /mailpit/' "$svc"
+
+    printf 'BPP_MAILPIT_WYJATKI=jan@example.pl|ola@example.pl\n' >> "$cfg/.env"
+    svc="$(_mailpit_render mailpit)"
+    assert_svc_contains "mailpit: z wyjatkami zna serwer SMTP" 'MP_SMTP_RELAY_HOST: smtp.example.pl' "$svc"
+    # `$$` to zapis `$` w wyniku `compose config`
+    wzor='(?i)^(jan@example.pl|ola@example.pl)$$'
+    assert_svc_contains "mailpit: auto-przekazanie tylko do wyjatkow" "MP_SMTP_RELAY_MATCHING: $wzor" "$svc"
+    assert_svc_contains "mailpit: Release tylko do wyjatkow" "MP_SMTP_RELAY_ALLOWED_RECIPIENTS: $wzor" "$svc"
+    rm_rf_root "$cfg"
 }
 
 # DJANGO_BPP_REDIS_PASSWORD (opt-in) trafia do URL-a brokera Flowera
@@ -5318,6 +5357,7 @@ test_db_password_not_in_argv
 test_stop_db_consumers
 test_up_stops_consumers_first
 test_umami_miekki
+test_mailpit
 test_infra_files_hash
 test_env_perms
 

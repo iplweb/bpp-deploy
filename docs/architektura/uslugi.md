@@ -59,6 +59,12 @@
 Włączone domyślnie, choć za profilem `statystyki`: stawia je osobny krok
 `make up` (`scripts/umami-up.sh`), żeby ich awaria nie zatrzymała wdrożenia.
 
+### Poczta na serwerze testowym
+
+| Usługa | Opis |
+|---|---|
+| **mailpit** | Opcjonalna (profil `mailpit`): łapie całą pocztę z BPP zamiast ją wysyłać, panel `/mailpit/` dla superużytkownika ([opis](../eksploatacja/mailpit.md)) |
+
 ### Support
 
 | Usługa | Opis |

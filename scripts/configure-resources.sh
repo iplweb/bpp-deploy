@@ -169,6 +169,11 @@ if [[ ",${_profiles// /}," == *",grobid,"* ]]; then
     fi
 fi
 
+# Opcjonalny Mailpit (profil `mailpit`, serwery testowe).
+if [[ ",${_profiles// /}," == *",mailpit,"* ]]; then
+    FIXED_MEM+=("mailpit:128")
+fi
+
 # Statystyki odwiedzin (Umami) - wlaczone, chyba ze DJANGO_BPP_UMAMI_ENABLED=0.
 _umami="${DJANGO_BPP_UMAMI_ENABLED:-}"
 if [ -z "$_umami" ] && [ -f "$ENV_FILE" ]; then
@@ -496,6 +501,7 @@ var_prefix_for() {
         ofelia)                 echo "OFELIA" ;;
         autoheal)               echo "AUTOHEAL" ;;
         grobid)                 echo "GROBID" ;;
+        mailpit)                echo "MAILPIT" ;;
         umami)                  echo "UMAMI" ;;
         umami-db)               echo "UMAMI_DB" ;;
         *) echo "UNKNOWN" ;;
