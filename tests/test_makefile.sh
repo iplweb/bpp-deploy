@@ -2894,8 +2894,11 @@ test_config_check_email_url() {
     _diag_nie_ma "email: haslo SMTP nie wycieka w ostrzezeniu" 'tajne' "$out"
 
     sed -i.bak 's|^EMAIL_URL=.*|EMAIL_URL=smtp://mailpit:1025|' "$cfg/.env"
-    out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)" \
-        && pass "email: Mailpit nie blokuje" || fail "email: Mailpit potraktowany jak blad"
+    if out="$(BPP_CONFIGS_DIR="$cfg" bash "$sc" --check 2>&1)"; then
+        pass "email: Mailpit nie blokuje"
+    else
+        fail "email: Mailpit potraktowany jak blad"
+    fi
     _diag_ma "email: Mailpit — maile nie docieraja" 'NIE docieraja' "$out"
     rm -rf "$cfg"
 }
@@ -2918,7 +2921,11 @@ test_mailpit() {
     }
     printf 'DJANGO_BPP_HOST_BACKUP_DIR=%s\nBPP_MAILPIT_SMTP_HOST=smtp.example.pl\n' "$cfg" > "$cfg/.env"
     svc="$(_mailpit_render grobid)"
-    [ -z "$svc" ] && pass "mailpit: bez profilu nie istnieje" || fail "mailpit: startuje bez profilu"
+    if [ -z "$svc" ]; then
+        pass "mailpit: bez profilu nie istnieje"
+    else
+        fail "mailpit: startuje bez profilu"
+    fi
 
     svc="$(_mailpit_render mailpit)"
     assert_svc_contains "mailpit: bez wyjatkow nie zna serwera SMTP" 'MP_SMTP_RELAY_HOST: ""' "$svc"
