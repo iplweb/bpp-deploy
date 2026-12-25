@@ -135,7 +135,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${GRAFANA_MEM_LIMIT:-192m}
+          memory: ${GRAFANA_MEM_LIMIT:-320m}
           cpus: "${GRAFANA_CPU_LIMIT:-1.0}"
 
   alloy:
@@ -156,7 +156,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${ALLOY_MEM_LIMIT:-192m}
+          memory: ${ALLOY_MEM_LIMIT:-320m}
           cpus: "${ALLOY_CPU_LIMIT:-0.5}"
 
   netdata:

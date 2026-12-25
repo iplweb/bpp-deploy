@@ -2272,7 +2272,7 @@ PYEOF
 # TEST: configure-resources — staly cap + uslugi zmienne
 # ============================================================
 # Capy fixed sa niezalezne od RAM hosta, wiec asercja jest deterministyczna
-# na kazdym runnerze. Uslugi zmienne sprawdzamy tylko na obecnosc (wartosc
+# na kazdym runnerze (wyjatek: alloy i grafana, 320m ponizej 14 GB, wyzej 512m). Uslugi zmienne sprawdzamy tylko na obecnosc (wartosc
 # zalezy od RAM hosta / sciezki overcommit przy <12 GB).
 test_configure_resources() {
     echo "TEST: configure-resources — staly cap + uslugi zmienne"
@@ -2288,7 +2288,7 @@ test_configure_resources() {
     fi
 
     assert_file_contains "redis cap 1g"      "REDIS_MEM_LIMIT=1024m"  "$cfg/.env"
-    assert_file_contains "alloy cap 192m"    "ALLOY_MEM_LIMIT=192m"   "$cfg/.env"
+    assert_file_contains "alloy cap 320m/512m" "^ALLOY_MEM_LIMIT=\(320\|512\)m$"   "$cfg/.env"
     assert_file_contains "loki cap 512m"     "LOKI_MEM_LIMIT=512m"    "$cfg/.env"
     assert_file_contains "flower cap 128m"   "FLOWER_MEM_LIMIT=128m"  "$cfg/.env"
     assert_file_contains "netdata cap 768m"  "NETDATA_MEM_LIMIT=768m" "$cfg/.env"
@@ -2307,7 +2307,7 @@ test_configure_resources() {
     else
         fail "redis CPU >= 1.0 (jest: '${rd_cpu}')"
     fi
-    assert_file_contains "grafana cap 192m"  "GRAFANA_MEM_LIMIT=192m" "$cfg/.env"
+    assert_file_contains "grafana cap 320m/512m" "^GRAFANA_MEM_LIMIT=\(320\|512\)m$" "$cfg/.env"
     assert_file_contains "umami cap 512m"    "UMAMI_MEM_LIMIT=512m"   "$cfg/.env"
     assert_file_contains "umami-db cap 192m" "UMAMI_DB_MEM_LIMIT=192m" "$cfg/.env"
     assert_file_contains "dozzle cap 64m"    "DOZZLE_MEM_LIMIT=64m"   "$cfg/.env"

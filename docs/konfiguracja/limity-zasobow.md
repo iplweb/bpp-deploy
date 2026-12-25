@@ -7,10 +7,10 @@ docierają do każdej instalacji przez `${VAR:-default}` w plikach compose, wię
 out-of-the-box po `git pull && make up`.
 
 !!! warning "Minimalne wymagania sprzętowe"
-    **Minimum: 12 GB RAM. Zalecane: 16 GB+ RAM.** Suma stałych limitów (~4,3 GB) +
-    minimalne progi usług zmiennych (dbserver/appserver/workerserver = 5 GB) + rezerwa OS
-    (2 GB) daje ~11,3 GB. Przy 12 GB wszystko się mieści, ale ciasno (usługi zmienne
-    niemal na minimum, ~0,7 GB nadwyżki). Dopiero od 16 GB nadwyżka realnie zasila bazę, aplikację i workery.
+    **Minimum: 12 GB RAM. Zalecane: 16 GB+ RAM.** Suma stałych limitów (~5,2 GB,
+    od 14 GB RAM ~5,6 GB) + minimalne progi usług zmiennych (dbserver/appserver/workerserver
+    = 5 GB) + rezerwa OS (2 GB) daje ~12,2 GB. Przy 12 GB jest więc na styk: usługi zmienne
+    dostają samo minimum, a skrypt ostrzega o niewielkim przekroczeniu budżetu. Dopiero od 16 GB nadwyżka realnie zasila bazę, aplikację i workery.
     Poniżej 12 GB `configure-resources` ostrzega o ryzyku OOM.
 
 ## Model: stałe capy + usługi zmienne
@@ -64,9 +64,9 @@ limit, nie rezerwacja — bezczynny Redis nie zabiera rdzenia.
 | `authserver` | 320m | Django + gunicorn (SSO) |
 | `celerybeat` | 480m | scheduler — pojedynczy proces; podniesione z 320m (Django + broker potrafiły dobić do twardego capu → OOM) |
 | `denorm-queue` | 320m | most PG `LISTEN` → Celery, pojedynczy proces |
-| `alloy` | 192m | kolektor logów; podniesione z 128m (spike przy dużym wolumenie) |
+| `alloy` | 512m (320m poniżej 14 GB RAM) | kolektor logów; podniesione z 192m — patrz [Alloy i Grafana](#alloy-grafana) |
 | `loki` | 512m | magazyn logów; podniesione z 192m — zmierzone 2026-08-24 na produkcji: `anon-rss` 180 MB, OOM-kill jądra (`CONSTRAINT_MEMCG`), 8 restartów |
-| `grafana` | 192m | |
+| `grafana` | 512m (320m poniżej 14 GB RAM) | podniesione z 192m — jw. |
 | `flower` | 128m | historia zadań w RAM ograniczona `FLOWER_MAX_TASKS=10000` |
 | `webserver` | 256m | nginx; proxy_buffers + HTTP/3 QUIC |
 | `dozzle` | 64m | przeglądarka logów (Go) |
@@ -75,7 +75,19 @@ limit, nie rezerwacja — bezczynny Redis nie zabiera rdzenia.
 | `umami` | 512m | [statystyki odwiedzin](../monitoring/statystyki-odwiedzin.md); pomijane przy `DJANGO_BPP_UMAMI_ENABLED=0` |
 | `umami-db` | 192m | baza statystyk; pomijana jak wyżej |
 
-Razem ≈ **5 GB**. Capy te są odejmowane od budżetu, a reszta trafia do usług zmiennych.
+Razem ≈ **5,6 GB** (poniżej 14 GB RAM ≈ 5,2 GB). Capy te są odejmowane od budżetu, a reszta
+trafia do usług zmiennych.
+
+### Alloy i Grafana: za niski limit spowalnia cały serwer { #alloy-grafana }
+
+Przy limicie 192m (domyślnym do grudnia 2026) te kontenery nie ginęły na OOM, tylko bez
+przerwy czytały z dysku własny kod wyrzucany z pamięci: na jednej produkcji ~70 MB/s,
+przez co BPP po restarcie serwera wstawało ponad 5 minut.
+
+**Starsza instalacja ma stare wartości wpisane w `.env` i aktualizacja ich nie zmienia.**
+Ustaw tam `ALLOY_MEM_LIMIT` i `GRAFANA_MEM_LIMIT` na `512m` (przy małej pamięci `320m`)
+i zrób `make up`. Objaw: rosnący licznik `max` w
+`/sys/fs/cgroup/system.slice/docker-<id kontenera>.scope/memory.events`.
 
 ## Usługi zmienne (dzielą pulę)
 

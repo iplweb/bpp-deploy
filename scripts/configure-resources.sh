@@ -121,6 +121,14 @@ CPU_BUDGET="$CPU_COUNT"
 # workery) wg floor + procentowej wagi nadwyzki. Patrz:
 # docs/superpowers/specs/2026-06-01-resource-limits-redesign-design.md
 
+# Alloy i Grafana: 192 MB okazalo sie za malo (produkcja, 2026-12-25). Kontener
+# nie ginal na OOM, tylko bez przerwy wyrzucal z pamieci i czytal z dysku wlasny
+# kod (~70 MB/s), a BPP po restarcie hosta wstawalo ponad 5 minut.
+MONITORING_CAP_MB=512
+if [ "$TOTAL_RAM_GB" -lt 14 ]; then
+    MONITORING_CAP_MB=320
+fi
+
 # Format: name:cap_mb. Przypisywane automatycznie (bez pytania).
 FIXED_MEM=(
     "redis:1024"
@@ -128,9 +136,9 @@ FIXED_MEM=(
     "authserver:320"
     "celerybeat:480"
     "denorm-queue:320"
-    "alloy:192"
+    "alloy:$MONITORING_CAP_MB"
     "loki:512"
-    "grafana:192"
+    "grafana:$MONITORING_CAP_MB"
     "flower:128"
     "webserver:256"
     "dozzle:64"
