@@ -248,6 +248,31 @@ make test-waf
 48 przypadków, w tym wszystkie reguły z tej strony i asercja, że `Server` nie
 niesie numeru wersji. Szczegóły stanowiska: [WAF → `make test-waf`](waf.md#sprawdzenie-czy-waf-dziala-make-test-waf).
 
+## Brama: wspólne hasło na serwer testowy { #brama }
+
+Serwer testowy bywa dostępny z internetu, a ma kopię danych produkcyjnych i wersje
+przed wydaniem. `BPP_BRAMA_HASLO` w `.env` zasłania **cały** serwis (strony, API,
+`/static/`, `/media/`, panele) jednym wspólnym hasłem, o które pyta przeglądarka
+(HTTP Basic). Domyślnie zmienna jest pusta i bramy nie ma.
+
+1. Wpisz do `$BPP_CONFIGS_DIR/.env`: `BPP_BRAMA_HASLO=` i hasło z samych liter i cyfr.
+   Login to `bpp`; inny ustawisz w `BPP_BRAMA_LOGIN`.
+2. `docker compose up -d --no-deps webserver` (albo zwykłe `make up`).
+
+Wyłączenie: usuń zmienną i powtórz krok 2.
+
+Brama nie zastępuje logowania do BPP: za nią konta i uprawnienia działają jak zawsze.
+Hasło znają wszyscy testujący, więc nie może to być hasło do niczego innego.
+
+Skrypty: `curl -u bpp:HASLO https://test.example.org/`. Bez hasła odpowiada tylko
+`/healthz`, więc zewnętrzny monitoring serwera testowego powinien pytać o `/healthz`.
+Odnawianie certyfikatów Let's Encrypt działa bez zmian (idzie po HTTP, poza bramą).
+
+!!! warning "Nie na produkcję"
+    Hasło bramy zajmuje nagłówek `Authorization`. Za bramą nie działa więc to, co
+    samo go używa: API BPP z tokenem lub loginem i hasłem (także klienci OAuth/MCP)
+    oraz panel statystyk `/umami/`. Przeglądanie i logowanie do BPP działa normalnie.
+
 ## Pomiar: co naprawdę puka do Waszego serwisu
 
 Listy z tej strony aktualizuje się **pomiarem, nie zgadywaniem**. Źródłem prawdy

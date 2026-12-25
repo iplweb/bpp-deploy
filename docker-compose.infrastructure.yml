@@ -154,6 +154,9 @@ services:
       BPP_NGINX_MAX_BODY_ZGLOSZENIA_MB:
       ZGLOS_MAX_LACZNY_ROZMIAR_MB:
       BPP_NGINX_REAL_IP_FROM:
+      # wspolne haslo na serwer testowy (puste = brama wylaczona)
+      BPP_BRAMA_HASLO:
+      BPP_BRAMA_LOGIN:
       # Zmienne obrazu CRS, ktore operator mogl ustawic w .env (do tej pory
       # trafialy przez env_file). Domyslne PRZEPISANE z obrazu przypietego
       # wyzej (`docker image inspect`) — zgodnosc z obrazem sprawdza

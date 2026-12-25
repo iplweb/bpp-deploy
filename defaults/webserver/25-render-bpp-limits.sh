@@ -60,6 +60,11 @@
 # 05-bpp-real-ip.conf z set_real_ip_from + X-Forwarded-For. Limity per IP
 # i logi licza wtedy prawdziwego klienta. NIE wpisuj tu podsieci Dockera
 # "na wszelki wypadek" — kazdy kontener w niej moglby podac dowolny adres.
+#
+# BRAMA (opcjonalnie): BPP_BRAMA_HASLO — jedno wspolne haslo (HTTP Basic,
+# login BPP_BRAMA_LOGIN, domyslnie `bpp`) na CALY serwis, dla serwerow
+# testowych. Puste = bramy nie ma.
+# Opis: docs/architektura/utwardzenie-brzegu.md#brama
 # ============================================================================
 
 set -eu
@@ -241,6 +246,34 @@ else
     # Plik z poprzedniego startu (kontener zrestartowany po wyczyszczeniu
     # zmiennej) nie moze dalej ufac naglowkowi.
     rm -f "$REAL_IP_CONF"
+fi
+
+# --- brama: wspolne haslo na serwer testowy ----------------------------------
+BRAMA_INC="$OUT_DIR/bpp-brama.inc"
+BRAMA_HTPASSWD="$OUT_DIR/bpp-brama.htpasswd"
+# Obcinamy spacje i \r z .env z Windows.
+BRAMA_HASLO=$(printf '%s' "${BPP_BRAMA_HASLO:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+BRAMA_LOGIN=$(printf '%s' "${BPP_BRAMA_LOGIN:-bpp}" | tr -d '[:space:]:')
+if [ -n "$BRAMA_HASLO" ]; then
+    BRAMA_SKROT=$(printf '%s' "$BRAMA_HASLO" | openssl passwd -apr1 -stdin)
+    printf '%s:%s\n' "$BRAMA_LOGIN" "$BRAMA_SKROT" > "$BRAMA_HTPASSWD"
+    # $bpp_authorization: haslo bramy nie idzie do Django. DRF ma wlaczone
+    # BasicAuthentication i na obcy login w tym naglowku odpowiada 401.
+    # shellcheck disable=SC2016  # $bpp_authorization to zmienna NGINKSA
+    {
+        echo "# Wygenerowane przez $ME — NIE EDYTOWAC, zmieniaj BPP_BRAMA_HASLO w .env."
+        echo 'auth_basic "Serwer testowy";'
+        echo "auth_basic_user_file $BRAMA_HTPASSWD;"
+        echo 'set $bpp_authorization "";'
+    } > "$BRAMA_INC"
+    log "brama: serwis za wspolnym haslem (BPP_BRAMA_HASLO, login: $BRAMA_LOGIN)"
+else
+    rm -f "$BRAMA_HTPASSWD"
+    # shellcheck disable=SC2016  # jw.
+    {
+        echo "# BPP_BRAMA_HASLO puste — brama wylaczona"
+        echo 'set $bpp_authorization $http_authorization;'
+    } > "$BRAMA_INC"
 fi
 
 if [ "$RATE" -gt 0 ]; then
