@@ -10,7 +10,7 @@ Teraz kontenery są w kilku sieciach i każdy jest tylko tam, gdzie musi:
 
 | Sieć | `internal` | Kto w niej jest | Po co |
 |---|---|---|---|
-| `default` | nie | webserver, appserver, authserver, workerserver, denorm-queue, celerybeat, ofelia, autoheal, backup-runner, rclone, certbot, wartownik bazy zewnętrznej | ruch nginx → appserver/authserver i wyjście do internetu (PBN, Crossref, poczta, baza zewnętrzna) |
+| `default` | nie | webserver, appserver, authserver, workerserver, denorm-queue, celerybeat, ofelia, autoheal, backup-runner, rclone, certbot, mailpit ([opcjonalny](../eksploatacja/mailpit.md)), wartownik bazy zewnętrznej | ruch nginx → appserver/authserver i wyjście do internetu (PBN, Crossref, poczta, baza zewnętrzna) |
 | `dane` | **tak** | redis, dbserver (lokalny), appserver, authserver, workerserver, workerserver-status, denorm-queue, celerybeat, flower, grafana, netdata | Redis i baza tylko dla swoich klientów |
 | `sidecary` | **tak** | appserver, workerserver, grobid, html2docx | GROBID i html2docx wołane przez BPP; same nie widzą nic poza nim |
 | `panele` | nie | webserver (stały adres), grafana, loki, alloy, dozzle, flower, netdata | panele administracyjne za nginksem i ich zaplecze |

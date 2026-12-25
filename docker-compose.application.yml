@@ -311,6 +311,54 @@ services:
           cpus: "${GROBID_CPU_LIMIT:-1.0}"
     logging: *default-logging
 
+  # === Mailpit (przechwytywanie poczty na serwerze testowym) ===
+  # OPCJONALNY, domyslnie WYLACZONY: startuje tylko z profilem `mailpit`
+  # w COMPOSE_PROFILES (repo-lokalny .env), a BPP uzywa go dopiero przy
+  # EMAIL_URL=smtp://mailpit:1025 w ${BPP_CONFIGS_DIR}/.env. NIE na produkcje:
+  # maile nie docieraja do adresatow, widac je w panelu /mailpit/ (superuser).
+  # Opis: docs/eksploatacja/mailpit.md
+  #
+  # BPP_MAILPIT_WYJATKI = adresaci (regex, rozdzieleni `|`), do ktorych mail
+  # MIMO WSZYSTKO wychodzi przez prawdziwy SMTP. Ten sam wzorzec ogranicza
+  # reczne "Release" z panelu. Puste = MP_SMTP_RELAY_HOST pusty, czyli Mailpit
+  # w ogole nie zna serwera, przez ktory moglby cokolwiek wyslac.
+  #
+  # Siec `default`: tam sa appserver, workerserver i webserver, i stamtad jest
+  # wyjscie do prawdziwego SMTP. Bez published portu. Skrzynka w /tmp kontenera:
+  # znika przy jego odtworzeniu (kopie maili z danymi osobowymi nie zostaja).
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    profiles: ['mailpit']
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - default
+    environment:
+      MP_WEBROOT: /mailpit/
+      MP_MAX_MESSAGES: ${BPP_MAILPIT_MAX_MAILI:-1000}
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_SMTP_DISABLE_RDNS: "true"
+      MP_SMTP_RELAY_HOST: ${BPP_MAILPIT_WYJATKI:+${BPP_MAILPIT_SMTP_HOST:?BPP_MAILPIT_WYJATKI wymaga BPP_MAILPIT_SMTP_HOST}}
+      MP_SMTP_RELAY_PORT: ${BPP_MAILPIT_SMTP_PORT:-587}
+      MP_SMTP_RELAY_STARTTLS: ${BPP_MAILPIT_SMTP_STARTTLS:-true}
+      MP_SMTP_RELAY_TLS: ${BPP_MAILPIT_SMTP_TLS:-false}
+      MP_SMTP_RELAY_AUTH: ${BPP_MAILPIT_SMTP_AUTH:-plain}
+      MP_SMTP_RELAY_USERNAME: ${BPP_MAILPIT_SMTP_USER:-}
+      MP_SMTP_RELAY_PASSWORD: ${BPP_MAILPIT_SMTP_PASSWORD:-}
+      MP_SMTP_RELAY_MATCHING: ${BPP_MAILPIT_WYJATKI:+(?i)^(${BPP_MAILPIT_WYJATKI})$$}
+      MP_SMTP_RELAY_ALLOWED_RECIPIENTS: ${BPP_MAILPIT_WYJATKI:+(?i)^(${BPP_MAILPIT_WYJATKI})$$}
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: ${MAILPIT_MEM_LIMIT:-128m}
+          cpus: "${MAILPIT_CPU_LIMIT:-0.5}"
+
   # === Kompilator motywów (konfigurator wyglądu BPP) ===
   # Buduje CSS motywu z ustawień z konfiguratora wyglądu („Zastosuj”) i przy
   # migracji wyglądu po aktualizacji BPP (appserver: manage.py odswiez_motywy).

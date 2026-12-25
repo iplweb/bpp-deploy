@@ -155,7 +155,7 @@ SecRule REQUEST_FILENAME "@rx ^/(bpp|api/v1)/zapytanie/" \
 # i Netdata (lacznie ze 100 KB dashboardem) przechodza czysto. Wykluczenie
 # obejmuje mimo to wszystkie cztery — sa tej samej natury (obcy dashboard za
 # auth), a kolejna ich wersja moze wprowadzic wlasny falszywy alarm.
-SecRule REQUEST_FILENAME "@rx ^/(grafana|dozzle|flower|netdata|umami)/" \
+SecRule REQUEST_FILENAME "@rx ^/(grafana|dozzle|flower|netdata|umami|mailpit)/" \
     "id:10004,\
     phase:1,\
     pass,\
@@ -267,10 +267,13 @@ SecRule REQUEST_PROTOCOL "@rx ^(HTTP/)?[23]\." \
 # PUT/DELETE, ktorych CRS nie dopuszcza (911100), a filtry i raporty niosa adresy
 # i tytuly publikacji. Bramka ta sama: superuser albo 401/403.
 #
+# /mailpit/ (poczta na serwerze testowym) z tego samego powodu: oznaczanie
+# i kasowanie maili to PUT/DELETE, a wyszukiwarka i podglad niosa tresc maili.
+#
 # Koncowy `/`, a nie `(/|$)`: samo `/grafana` nie pasuje do `location /grafana/`.
 # Przed dodaniem przekierowania `location = /grafana` takie zadanie szlo przez
 # `location /` do Django z WYLACZONYM WAF-em. To samo w 10004.
-SecRule REQUEST_FILENAME "@rx ^/(grafana|umami)/" \
+SecRule REQUEST_FILENAME "@rx ^/(grafana|umami|mailpit)/" \
     "id:10006,\
     phase:1,\
     pass,\

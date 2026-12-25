@@ -100,6 +100,10 @@ if [ "$TRYB" = sprawdz ]; then
 		*://127.0.0.1*|*://localhost*|*@127.0.0.1*|*@localhost*)
 			echo "  ✗ EMAIL_URL=$(rej_pokaz sekret "$email_url"): wskazuje na localhost — w kontenerze appservera nie ma serwera SMTP, maile nie wyjda"
 			bledy=$((bledy + 1)) ;;
+		# Mailpit (serwer testowy): zadne maile nie docieraja do ludzi. Swiadome,
+		# ale na produkcji bylaby to awaria, wiec zawsze to mowimy.
+		smtp://mailpit:*)
+			echo "  ⚠ EMAIL_URL wskazuje na Mailpita: maile NIE docieraja do adresatow, sa w panelu /mailpit/ (poza BPP_MAILPIT_WYJATKI). Tylko na serwer testowy." >&2 ;;
 		# Poczta bez szyfrowania: `smtp://` (bez +tls/+ssl) wysyla login i haslo
 		# SMTP oraz tresc maili (linki resetu hasla!) otwartym tekstem. Bywa
 		# swiadomym wyborem (relay w sieci uczelni na porcie 25 bez logowania),

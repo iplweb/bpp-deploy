@@ -545,6 +545,8 @@ printf "%s\n" "-----------------------------------------------------------------
 for para in "BLOK|kontrola: ten sam payload poza /grafana/|" \
             "PASS|/grafana/api/ds/query nie jest blokowane|grafana/api/ds/query" \
             "PASS|/umami/api/ nie jest blokowane|umami/api/reports" \
+            "PASS|/mailpit/api/ nie jest blokowane|mailpit/api/v1/messages" \
+            "BLOK|/mailpitx/ (granica wyjatku)|mailpitx/api/v1/messages" \
             "BLOK|/umamix/ (granica wyjatku)|umamix/api/reports" \
             "PASS|/grafana bez ukosnika: 301, nie Django|grafana"; do
     IFS='|' read -r oczek opis sciezka <<< "$para"
@@ -1470,6 +1472,7 @@ XSS_Q='q=%3Cscript%3Ealert(1)%3C/script%3E'
 PRZYPADKI_KROPKI=(
   "400|grafana/../ (wyjatek 10006)|/grafana/../bpp/szukaj/?$XSS_Q"
   "400|umami/../ (wyjatek 10006)|/umami/../bpp/szukaj/?$XSS_Q"
+  "400|mailpit/../ (wyjatek 10006)|/mailpit/../bpp/szukaj/?$XSS_Q"
   "400|grafana/%2e%2e/ (kodowane kropki)|/grafana/%2e%2e/bpp/szukaj/?$XSS_Q"
   "400|grafana/..%2F (kodowany ukosnik)|/grafana/..%2Fbpp/szukaj/?$XSS_Q"
   "400|grafana/%2E%2E%2f (wielkosc liter)|/grafana/%2E%2E%2fbpp/szukaj/?$XSS_Q"
