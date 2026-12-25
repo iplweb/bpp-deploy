@@ -252,31 +252,26 @@ niesie numeru wersji. Szczegóły stanowiska: [WAF → `make test-waf`](waf.md#s
 
 Serwer testowy bywa dostępny z internetu, a ma kopię danych produkcyjnych i wersje
 przed wydaniem. `BPP_BRAMA_HASLO` w `.env` zasłania **cały** serwis (strony, API,
-`/static/`, `/media/`, panele) stroną „Serwer testowy” z pytaniem o jedno, wspólne
-hasło. Domyślnie zmienna jest pusta i bramy nie ma.
+`/static/`, `/media/`, panele) jednym wspólnym hasłem, o które pyta przeglądarka
+(HTTP Basic). Domyślnie zmienna jest pusta i bramy nie ma.
 
 1. Wpisz do `$BPP_CONFIGS_DIR/.env`: `BPP_BRAMA_HASLO=` i hasło z samych liter i cyfr.
+   Login to `bpp`; inny ustawisz w `BPP_BRAMA_LOGIN`.
 2. `docker compose up -d --no-deps webserver` (albo zwykłe `make up`).
 
-Przeglądarka pamięta hasło 180 dni. Zmiana hasła i odtworzenie webservera wymuszają
-wpisanie nowego. Wyłączenie: usuń zmienną i powtórz krok 2.
+Wyłączenie: usuń zmienną i powtórz krok 2.
 
 Brama nie zastępuje logowania do BPP: za nią konta i uprawnienia działają jak zawsze.
 Hasło znają wszyscy testujący, więc nie może to być hasło do niczego innego.
 
-**Skrypty, `curl`, klienci API** też muszą przejść bramę — ciasteczkiem ze skrótem
-SHA-256 hasła:
+Skrypty: `curl -u bpp:HASLO https://test.example.org/`. Bez hasła odpowiada tylko
+`/healthz`, więc zewnętrzny monitoring serwera testowego powinien pytać o `/healthz`.
+Odnawianie certyfikatów Let's Encrypt działa bez zmian (idzie po HTTP, poza bramą).
 
-```bash
-curl -b "bpp_brama=$(printf '%s' "$HASLO" | sha256sum | cut -d' ' -f1)" https://test.example.org/
-```
-
-Bez niego każdy adres poza `/healthz` odpowiada **403**, więc zewnętrzny monitoring
-serwera testowego powinien pytać o `/healthz`. Odnawianie certyfikatów Let's Encrypt
-działa bez zmian (idzie po HTTP, poza bramą).
-
-Ciasteczko zamiast HTTP Basic, bo Basic zajmuje nagłówek `Authorization`, którego
-używa API BPP.
+!!! warning "Nie na produkcję"
+    Hasło bramy zajmuje nagłówek `Authorization`. Za bramą nie działa więc to, co
+    samo go używa: API BPP z tokenem lub loginem i hasłem (także klienci OAuth/MCP)
+    oraz panel statystyk `/umami/`. Przeglądanie i logowanie do BPP działa normalnie.
 
 ## Pomiar: co naprawdę puka do Waszego serwisu
 

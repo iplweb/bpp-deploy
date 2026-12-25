@@ -88,6 +88,7 @@ class H(BaseHTTPRequestHandler):
         body = b"pass\n"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Atrapa-Authorization", "[%s]" % self.headers.get("Authorization", ""))
         self.end_headers()
         self.wfile.write(body)
     def do_POST(self):
@@ -137,7 +138,6 @@ start_webserver() {
         -v "$W/modsecurity-override.conf.template:/etc/nginx/templates/modsecurity.d/modsecurity-override.conf.template:ro" \
         -v "$W/00-log-format.conf:/etc/nginx/conf.d/00-log-format.conf:ro" \
         -v "$W/maintenance.html:/usr/share/nginx/html/maintenance.html:ro" \
-        -v "$W/brama.html:/usr/share/nginx/html/brama.html:ro" \
         -v "$W/security-headers.conf:/etc/nginx/conf.d/security-headers.conf:ro" \
         -v "$W/_bpp-locations.conf:/etc/nginx/bpp-templates/_bpp-locations.conf:ro" \
         -v "$W/vhost.conf.template:/etc/nginx/bpp-templates/vhost.conf.template:ro" \
@@ -427,7 +427,6 @@ fi
 
 echo "== brama: wspolne haslo na serwer testowy (BPP_BRAMA_HASLO) =="
 BRAMA_TEST="Zolte""Slonce7"
-BRAMA_CIASTKO="bpp_brama=$(printf '%s' "$BRAMA_TEST" | openssl dgst -sha256 | sed 's/.*= *//')"
 if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_NGINX_IP_RATE=0 \
     -e BPP_BRAMA_HASLO=" $BRAMA_TEST "; then
     # opis|flagi curla|sciezka|oczekiwany kod
@@ -435,29 +434,43 @@ if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_
         kod="$(klient a "curl \$K $flagi \"\$U$sciezka\"" | tr -d '\n')"
         [ "$kod" = "$oczek" ] && ok "$opis: $kod" || zle "$opis: $kod (oczekiwane $oczek)"
     done <<PRZYPADKI
-bez hasla /||/|403
-bez hasla /static/||/static/plik.txt|403
-bez hasla /media/||/media/x.pdf|403
-bez hasla /api/||/api/v1/|403
-bez hasla /admin/||/admin/|403
-bez hasla POST|-d a=b|/admin/login/|403
-bez hasla: wyjatek udawany w sciezce||/healthz/../admin/|403
-bez hasla: strona bramy wprost||/__brama/brama.html|404
-zle ciasteczko|-b bpp_brama=0000|/|403
-puste ciasteczko|-b bpp_brama=|/|403
+bez hasla /||/|401
+bez hasla /static/||/static/plik.txt|401
+bez hasla /media/||/media/x.pdf|401
+bez hasla /api/||/api/v1/|401
+bez hasla /admin/||/admin/|401
+bez hasla POST|-d a=b|/admin/login/|401
+bez hasla: wyjatek udawany w sciezce||/healthz/../admin/|401
+bez hasla: logowanie BPP||/__external_auth/login/|401
+zle haslo|-u bpp:zle|/|401
+zly login|-u admin:$BRAMA_TEST|/|401
 healthz bez hasla||/healthz|200
-z haslem /|-b $BRAMA_CIASTKO|/|200
-z haslem /static/|-b $BRAMA_CIASTKO|/static/plik.txt|200
-z haslem /media/|-b $BRAMA_CIASTKO|/media/x.pdf|200
-z haslem API z wlasnym Authorization|-b $BRAMA_CIASTKO -H Authorization:Token.x|/api/v1/|200
-z haslem POST|-b $BRAMA_CIASTKO -d a=b|/admin/login/|200
+z haslem /|-u bpp:$BRAMA_TEST|/|200
+z haslem /static/|-u bpp:$BRAMA_TEST|/static/plik.txt|200
+z haslem /media/|-u bpp:$BRAMA_TEST|/media/x.pdf|200
+z haslem /api/|-u bpp:$BRAMA_TEST|/api/v1/|200
+z haslem POST|-u bpp:$BRAMA_TEST -d a=b|/admin/login/|200
 PRZYPADKI
+    # Panel bez hasla: 401 albo przekierowanie na logowanie (ktore da 401), nigdy tresc.
+    kod="$(klient a "curl \$K \"\$U/dozzle/\"" | tr -d '\n')"
+    case "$kod" in 401|302) ok "bez hasla /dozzle/: $kod" ;; *) zle "bez hasla /dozzle/: $kod" ;; esac
+    H="$(klient a "curl -sk -i -u bpp:$BRAMA_TEST \$U/api/v1/" | tr -d '\r')"
+    grep -qi '^x-atrapa-authorization: \[\]' <<<"$H" \
+        && ok "haslo bramy nie idzie do BPP" || zle "Authorization doszlo do BPP: $H"
     H="$(klient a 'curl -sk -i $U/jakas/strona/' | tr -d '\r')"
-    grep -q 'id="haslo"' <<<"$H" && grep -qi '^x-robots-tag: noindex' <<<"$H" && grep -qi '^cache-control: no-store' <<<"$H" \
-        && ok "strona z pytaniem o haslo: noindex + no-store" || zle "strona bramy: $H"
+    grep -qi '^www-authenticate: Basic realm="Serwer testowy"' <<<"$H" \
+        && ok "przegladarka zapyta o haslo" || zle "brak WWW-Authenticate: $H"
     docker logs "$FRONT" 2>&1 | grep -qF "$BRAMA_TEST" && zle "haslo widac w logach webservera" || ok "hasla nie ma w logach"
 else
     zle "nginx nie wstal (brama)"
+fi
+
+if start_webserver -e BPP_NGINX_GLOBAL_RATE=0 -e BPP_NGINX_GLOBAL_CONN=0 -e BPP_NGINX_IP_RATE=0; then
+    H="$(klient a "curl -sk -i -H 'Authorization: Token abc' \$U/api/v1/" | tr -d '\r')"
+    grep -qi '^x-atrapa-authorization: \[Token abc\]' <<<"$H" \
+        && ok "bez bramy: Authorization dochodzi do BPP" || zle "bez bramy zgubione Authorization: $H"
+else
+    zle "nginx nie wstal (bez bramy)"
 fi
 
 echo "== licznik odwiedzin (Umami): dwa adresy, cisza przy awarii =="
