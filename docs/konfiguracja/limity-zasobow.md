@@ -177,7 +177,7 @@ działa niezależnie od sposobu startu. Sterujesz nią przez `.env` (zmienne
 |---|---|---|
 | `CELERY_WORKER_CONCURRENCY` | (puste) | Sztywna liczba dzieci. Ustawiona — **wygrywa** nad procentem. |
 | `CELERY_WORKER_CONCURRENCY_PERCENT` | `75` | Procent rdzeni hosta (pula prefork), gdy brak jawnego concurrency. 75% = 3/4, min 1. |
-| `CELERY_WORKER_MAX_MEMORY_PER_CHILD` | `300000` *(deploy)* | Próg RSS dziecka w **KB** — po przekroczeniu Celery recykluje dziecko (oddaje pamięć do OS). Tnie narost między nocnymi restartami. W compose ustawione na 300 MB; w samym obrazie domyślnie brak limitu. |
+| `CELERY_WORKER_MAX_MEMORY_PER_CHILD` | `450000` *(deploy)* | Próg RSS dziecka w **KB** — po przekroczeniu Celery recykluje dziecko (oddaje pamięć do OS). Tnie narost między nocnymi restartami. W compose ustawione na 450 MB; musi być wyraźnie powyżej pamięci świeżego dziecka (ok. 320 MB w grudniu 2026), inaczej każde dziecko kończy się po jednym zadaniu i kolejka się wlecze; w samym obrazie domyślnie brak limitu. |
 | `CELERY_WORKER_MAX_TASKS_PER_CHILD` | (puste) | Recykling dziecka po N zadaniach (alternatywa/uzupełnienie powyższego). |
 | `CELERY_WORKER_POOL` | `prefork` (Linux) | Typ puli; macOS dev = `threads`. |
 | `CELERY_WORKER_PREFETCH_MULTIPLIER` | (Celery: 4) | `worker_prefetch_multiplier`. |
@@ -195,8 +195,8 @@ działa niezależnie od sposobu startu. Sterujesz nią przez `.env` (zmienne
     te dwie liczby o sobie nie wiedzą. Na maszynie typu „16 vCPU / 16 GB" 75% rdzeni =
     12 dzieci × ~250 MB ≈ 3 GB może przekroczyć przydzielony limit i wpaść w
     **OOM-kill loop**. Na takich hostach ustaw `CELERY_WORKER_CONCURRENCY` ręcznie
-    (np. tyle, by `concurrency × 300 MB < WORKER_MEM_LIMIT`) albo podnieś
-    `WORKER_MEM_LIMIT`. `CELERY_WORKER_MAX_MEMORY_PER_CHILD` (domyślnie 300 MB
+    (np. tyle, by `concurrency × 450 MB < WORKER_MEM_LIMIT`) albo podnieś
+    `WORKER_MEM_LIMIT`. `CELERY_WORKER_MAX_MEMORY_PER_CHILD` (domyślnie 450 MB
     w compose) ogranicza wzrost pojedynczego dziecka, ale nie sumy `N × limit`.
 
 ### appserver — `WEB_CONCURRENCY` (gunicorn)
