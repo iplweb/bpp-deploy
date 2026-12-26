@@ -1146,6 +1146,26 @@ test_ofelia_restart_signals() {
 }
 
 # ============================================================
+# TEST 11g2: sprzatanie /staticroot/CACHE
+# ============================================================
+test_staticroot_sprzatanie() {
+    yellow "=== Test 11g2: kasowanie starych plikow django-compressora ==="
+
+    local out
+    if out="$(python3 "$REPO_DIR/tests/staticroot_sprzatanie.py" 2>&1)"; then
+        pass "staticroot-sprzatanie.py: kasuje tylko nieuzywane, razem z wpisami cache"
+    else
+        fail "staticroot-sprzatanie.py: $out"
+    fi
+    assert_file_contains "appserver: skrypt sprzatania zamontowany" \
+        'staticroot-sprzatanie.py:/usr/local/bin/staticroot-sprzatanie.py:ro' \
+        "$REPO_DIR/docker-compose.application.yml"
+    assert_file_contains "Ofelia: job staticroot_sprzatanie" \
+        'staticroot_sprzatanie.command: "python /usr/local/bin/staticroot-sprzatanie.py"' \
+        "$REPO_DIR/docker-compose.application.yml"
+}
+
+# ============================================================
 # TEST 11h: grobid — rozgrzewka w healthchecku po KAZDYM starcie
 # ============================================================
 # Pierwszy PDF po starcie kontenera trwal 11-24 s (z preloadem modeli), bo JIT
@@ -5308,6 +5328,7 @@ test_appserver_bez_pgbouncera
 test_pula_polaczen_appserver
 test_external_sentinel_logs_in
 test_ofelia_restart_signals
+test_staticroot_sprzatanie
 test_grobid_rozgrzewka
 test_waf_crossfilter
 test_log_monitoring_waf_filter

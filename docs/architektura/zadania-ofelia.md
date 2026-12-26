@@ -20,6 +20,7 @@ Wszystkie godziny na tej stronie są w strefie [`BPP_CRON_TZ`](#strefa-czasowa)
 | 04:10 | [rotacja nginx access logu](../monitoring/logowanie.md#nginx-access-log-dwa-cele-jednoczesnie) |
 | 04:20 | [kasowanie starych statystyk odwiedzin](../monitoring/statystyki-odwiedzin.md) (job-exec na `backup-runner`) |
 | 04:30 | rebuild_autor_jednostka |
+| 04:40 | [kasowanie starych plików CSS/JS](../konfiguracja/architektura.md#stare-pliki-cache) (job-exec na `appserver`) |
 | sob. 21:30 | PBN sync |
 
 ## Nocne restarty (mitygacja wycieków pamięci)

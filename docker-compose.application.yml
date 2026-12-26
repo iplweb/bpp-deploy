@@ -145,6 +145,8 @@ services:
     volumes:
       - staticfiles:/staticroot
       - media:/mediaroot
+      # Kasowanie starych CACHE/css|js/output.* (Ofelia job-exec nizej).
+      - ./scripts/staticroot-sprzatanie.py:/usr/local/bin/staticroot-sprzatanie.py:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -180,6 +182,11 @@ services:
 
       ofelia.job-exec.rebuild_autor_jednostka.schedule: "0 30 4 * * *"
       ofelia.job-exec.rebuild_autor_jednostka.command: "python src/manage.py rebuild_autor_jednostka"
+
+      # Kazdy start appservera doklada pliki do /staticroot/CACHE, a nikt nie usuwal
+      # starych (gigabajty na miesiac). DJANGO_BPP_STATICROOT_DNI w .env, 0 = wylaczone.
+      ofelia.job-exec.staticroot_sprzatanie.schedule: "0 40 4 * * *"
+      ofelia.job-exec.staticroot_sprzatanie.command: "python /usr/local/bin/staticroot-sprzatanie.py"
 
       ofelia.job-exec.pbn_integrator.schedule: "0 30 21 * * 6"
       ofelia.job-exec.pbn_integrator.command: "python src/manage.py tee pbn_integrator --enable-all --disable-multiprocessing"
