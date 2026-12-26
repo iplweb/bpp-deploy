@@ -220,6 +220,25 @@ tego robić później, na wolumenie: [Pułapki — kompresja odpowiedzi](../rozw
 `STATIC_ROOT=/staticroot/` w `.env` nadpisuje domyślne `/app/staticroot` z obrazu.
 Po `make refresh` lub `make prune-orphan-volumes` wolumen jest ponownie wypełniany z `.baked`.
 
+### Kasowanie starych plików CSS/JS { #stare-pliki-cache }
+
+Każdy start appservera zapisuje w `/staticroot/CACHE/` pliki `output.<hash>.css|js`,
+a zmiana treści to nowa nazwa, więc przy częstych aktualizacjach katalog rósł nawet
+o 2 GB miesięcznie. Ofelia codziennie o 04:40 uruchamia `scripts/staticroot-sprzatanie.py`,
+który usuwa pliki starsze niż **`DJANGO_BPP_STATICROOT_DNI`** dni (domyślnie `7`,
+`0` = wyłączone) oraz katalogi `CACHE-<wersja>` po starych wydaniach. Zostają pliki
+z manifestu, ze stron błędu 500 i te, do których prowadzi świeży wpis w cache'u.
+
+Razem z plikiem znikają wpisy django-compressora w Redisie, które na niego wskazują.
+**Nie kasuj tych plików samym `find -delete`**: compressor przez 30 dni podaje gotowy
+link bez sprawdzania, czy plik istnieje, i strony zostają bez stylów.
+
+Podgląd bez kasowania:
+
+```bash
+docker compose exec appserver python /usr/local/bin/staticroot-sprzatanie.py --probnie
+```
+
 ## Media (pliki uploadowane) — `DJANGO_BPP_MEDIA_ROOT`
 
 Pliki wgrywane przez użytkowników (załączniki, PDF-y, eksporty) trafiają do wolumenu
